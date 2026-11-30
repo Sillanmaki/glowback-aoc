@@ -28,5 +28,7 @@ The manual Release workflow builds the same installer on a disposable Windows
 runner and checks installation and removal there.
 
 The app, startup value, settings folder and installer AppId belong to this fork.
+Home Assistant also uses a separate `aoc_` device prefix. Devices created by older
+previews can be removed manually in Home Assistant.
 Validate colour output, pause/quit, sleep/wake and reconnect on an AG276UZD before
 publishing a release. Automated tests do not establish hardware compatibility.

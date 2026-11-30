@@ -13,7 +13,8 @@ App profiles inspect running windows and audio activity locally.
 | Matter | Encrypted sessions with paired controllers on your local network; local discovery uses mDNS |
 
 Home Assistant receives lighting state, version information and an identifier
-derived from the Windows machine ID. Broker credentials are stored locally;
+derived from the Windows machine ID, with a separate prefix for this fork.
+Broker credentials are stored locally;
 the password is encrypted for your Windows account. Use `mqtts://` for TLS.
 Matter stores its setup code and pairings locally, with pairing keys encrypted
 for your Windows account. Disable these features in the app to stop their

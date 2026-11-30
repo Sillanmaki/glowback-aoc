@@ -126,13 +126,31 @@ class ForkIsolationTests(unittest.TestCase):
         self.assertEqual(registry.QueryValueEx.call_args.args[1], 'GlowbackAOC')
         self.assertEqual(registry.DeleteValue.call_args.args[1], 'GlowbackAOC')
 
-    def test_update_entry_points_cannot_download_or_replace_files(self):
-        fetch = Mock()
-        ns = definitions({'latest_release', 'apply_update'}, {'_fetch': fetch})
-        for name, args in (('latest_release', ()), ('apply_update', ({'assets': {}},))):
-            with self.subTest(name=name), self.assertRaisesRegex(OSError, 'manual updates'):
-                ns[name](*args)
-        fetch.assert_not_called()
+    def test_home_assistant_isolates_fork_lighting_and_ignores_update_commands(self):
+        state = SimpleNamespace(mode='average', brightness=50, color=0, leds=1, lit=lambda: True)
+        ns = definitions({'HomeAssistant'}, {'threading': __import__('threading'), 'machine_id': lambda: 'testnode',
+                         'HA_PREFIX': 'homeassistant', 'HA_EFFECTS': {'Average': 'average'},
+                         'AUTHOR': 'Ilyomix', 'REPO_URL': 'https://github.com/Sillanmaki/glowback',
+                         '__version__': 'test', 'rgb': lambda _: (0, 0, 0), 'log': lambda _: None})
+        stop, notify = Mock(), Mock()
+        ha = ns['HomeAssistant'](state, stop, notify=notify)
+        client = Mock()
+        ha._announce(client)
+        configs = {call.args[0].split('/')[1]: call.args[1] for call in client.publish.call_args_list
+                   if call.args[0].startswith('homeassistant/') and call.args[1]}
+        self.assertEqual(set(configs), {'light', 'sensor'})
+        self.assertEqual(configs['light']['command_topic'], 'glowback/aoc_testnode/set')
+        self.assertEqual(configs['light']['unique_id'], 'glowback_aoc_testnode')
+        published = dict((call.args[0], call.args[1]) for call in client.publish.call_args_list)
+        self.assertEqual(published['glowback/aoc_testnode/state']['effect'], 'Average')
+        client.reset_mock()
+        ha._handle(client, 'glowback/aoc_testnode/update/install', b'install')
+        client.publish.assert_not_called()
+        notify.assert_not_called()
+        client.reset_mock()
+        ha._forget(client)
+        self.assertTrue(client.publish.called)
+        self.assertTrue(all('aoc_testnode' in call.args[0] for call in client.publish.call_args_list))
 
     def test_uninstall_only_targets_fork_data_and_shortcut(self):
         fake_os, fake_shutil = Mock(), Mock()

@@ -35,7 +35,7 @@ from array import array
 from ctypes import byref, sizeof
 from operator import itemgetter, mul
 
-__version__ = "0.8.0+aoc.2"
+__version__ = "0.8.0+aoc.3"
 
 if sys.platform != "win32":
     sys.exit("Glowback AOC requires Windows 10/11.")
@@ -194,7 +194,7 @@ def package_family():
     """Package family name when Glowback runs from its Microsoft Store package (MSIX), else None."""
     n = wt.UINT(0)
     if k32.GetCurrentPackageFamilyName(byref(n), None) != 122:  # ERROR_INSUFFICIENT_BUFFER: there is a package
-        return None  # APPMODEL_ERROR_NO_PACKAGE: GlowbackSetup.exe, portable, pip or the .py file
+        return None  # APPMODEL_ERROR_NO_PACKAGE: regular desktop installation
     name = ctypes.create_unicode_buffer(n.value)
     return name.value if k32.GetCurrentPackageFamilyName(byref(n), name) == 0 else None
 
@@ -1942,9 +1942,7 @@ class State:
             self.sensitivity = max(0, min(100, int(music.get("sensitivity", 50))))
         except (TypeError, ValueError):
             self.sensitivity = 50
-        self.check_updates = False  # update the complete AOC folder manually
         self.leds = 0              # LEDs currently driven (shown in the tray menu)
-        self.new_version = None    # newer version found on GitHub (not `update`: that is the method below)
         self.version = 0
         self.rules = clean_rules(saved.get("sync_when"))  # apps' profiles: a condition, maybe a look
         self.otherwise = saved.get("otherwise")  # when no app's condition holds: auto, device or off
@@ -1963,16 +1961,12 @@ class State:
         self.waiting = self.active["look"]["mode"] == "device"  # a profile hands the LEDs to their own effect
 
     def update(self, **kw):
-        if "check_updates" in kw:
-            kw["check_updates"] = False
         for k, v in kw.items():
             setattr(self, k, v)
         self.version += 1
         saved = {"enabled": self.enabled, "dark": self.dark, "mode": self.mode, "brightness": self.brightness,
                  "color": color_hex(self.color), "gradient": [color_hex(c) for c in self.gradient], "flow": self.flow,
                  "music": {"style": self.music_style, "palette": self.music_palette, "sensitivity": self.sensitivity}}
-        if "check_updates" in kw:  # only when switched here: the installer and --check-updates also set it
-            saved["check_updates"] = self.check_updates
         save_settings(saved)
         self._activate(self.rule_hit)
         self.notify()
@@ -2579,9 +2573,6 @@ def cmd_test(args, stop):
 # =============================================================================
 STRINGS = {
     'en': {
-        'update_downloading': 'Downloading Glowback {version}…',
-        'update_installing': 'Installing the update. Glowback will restart by itself.',
-        'update_failed': 'The update could not be installed ({error}). Opening the download page.',
         'ambilight': 'Ambient light',
         'start_windows': 'Start with Windows',
         'mode': 'Mode',
@@ -2619,13 +2610,6 @@ STRINGS = {
         'state_paused': 'Paused',
         'state_none': 'Looking for LEDs…',
         'about': 'About',
-        'updates': 'Check for updates',
-        'auto_check': 'Check automatically',
-        'up_to_date': 'Up to date',
-        'check_failed': 'Failed',
-        'update_to': 'Update to {version}',
-        'update_title': 'Glowback {version} is available',
-        'update_text': 'Click here to download it.',
         'ha_setup': 'Set up',
         'ha_connected': 'Connected',
         'ha_connecting': 'Connecting…',
@@ -2716,9 +2700,6 @@ STRINGS = {
         'settings_start_desc': 'Glowback starts in the background when you sign in.',
         'startup_store_desc': "Turn Glowback on or off in Windows' startup apps.",
         'settings_updates': 'Updates',
-        'settings_check_desc': 'Once a day, Glowback asks GitHub whether a new version is out.',
-        'settings_check_now': 'Check now',
-        'settings_new': 'Glowback {version} is available',
         'settings_lang': 'Language',
         'settings_lang_label': 'Interface language',
         'lang_auto': 'Windows language',
@@ -2810,15 +2791,10 @@ STRINGS = {
         'state_dark': 'LEDs off',
         'tip_device': 'Glowback: the LEDs show their own effect',
         'home_leds_title': 'Number of LEDs',
-        'home_update_title': 'Updates',
         'home_light': 'Turn it on or off, set its brightness, color and mode',
         'home_leds': 'How many LEDs Glowback drives right now',
-        'home_update': 'New versions of Glowback, installed from Home Assistant',
     },
     'fr': {
-        'update_downloading': 'Téléchargement de Glowback {version}…',
-        'update_installing': 'Installation de la mise à jour. Glowback va redémarrer tout seul.',
-        'update_failed': "La mise à jour n'a pas pu être installée ({error}). Ouverture de la page de téléchargement.",
         'start_windows': 'Lancer au démarrage',
         'mode': 'Mode',
         'zones': 'Chaque LED suit sa zone',
@@ -2856,13 +2832,6 @@ STRINGS = {
         'state_paused': 'En pause',
         'state_none': 'Recherche des LED…',
         'about': 'À propos',
-        'updates': 'Rechercher des mises à jour',
-        'auto_check': 'Vérifier automatiquement',
-        'up_to_date': 'À jour',
-        'check_failed': 'Échec',
-        'update_to': 'Mettre à jour vers la {version}',
-        'update_title': 'Glowback {version} est disponible',
-        'update_text': 'Cliquez ici pour le télécharger.',
         'ha_setup': 'Configurer',
         'ha_connected': 'Connecté',
         'ha_connecting': 'Connexion…',
@@ -2953,9 +2922,6 @@ STRINGS = {
         'settings_start_desc': "Glowback démarre en arrière-plan à l'ouverture de session.",
         'startup_store_desc': 'Activez ou désactivez Glowback dans les applications de démarrage de Windows.',
         'settings_updates': 'Mises à jour',
-        'settings_check_desc': 'Une fois par jour, Glowback demande à GitHub si une nouvelle version est sortie.',
-        'settings_check_now': 'Rechercher',
-        'settings_new': 'Glowback {version} est disponible',
         'settings_lang': 'Langue',
         'settings_lang_label': "Langue de l'interface",
         'lang_auto': 'Langue de Windows',
@@ -3047,15 +3013,10 @@ STRINGS = {
         'state_dark': 'LED éteintes',
         'tip_device': 'Glowback : les LED affichent leur propre effet',
         'home_leds_title': 'Nombre de LED',
-        'home_update_title': 'Mises à jour',
         'home_light': 'Allumez-la, éteignez-la, réglez sa luminosité, sa couleur et son mode',
         'home_leds': 'Combien de LED Glowback pilote en ce moment',
-        'home_update': 'Les nouvelles versions de Glowback, installées depuis Home Assistant',
     },
     'es': {
-        'update_downloading': 'Descargando Glowback {version}…',
-        'update_installing': 'Instalando la actualización. Glowback se reiniciará solo.',
-        'update_failed': 'No se pudo instalar la actualización ({error}). Abriendo la página de descarga.',
         'start_windows': 'Iniciar con Windows',
         'mode': 'Modo',
         'zones': 'Cada LED sigue su zona',
@@ -3093,13 +3054,6 @@ STRINGS = {
         'state_paused': 'En pausa',
         'state_none': 'Buscando LED…',
         'about': 'Acerca de',
-        'updates': 'Buscar actualizaciones',
-        'auto_check': 'Buscar automáticamente',
-        'up_to_date': 'Actualizado',
-        'check_failed': 'Error',
-        'update_to': 'Actualizar a {version}',
-        'update_title': 'Glowback {version} está disponible',
-        'update_text': 'Haz clic aquí para descargarlo.',
         'ha_setup': 'Configurar',
         'ha_connected': 'Conectado',
         'ha_connecting': 'Conectando…',
@@ -3190,9 +3144,6 @@ STRINGS = {
         'settings_start_desc': 'Glowback se inicia en segundo plano al iniciar sesión.',
         'startup_store_desc': 'Activa o desactiva Glowback en las aplicaciones de inicio de Windows.',
         'settings_updates': 'Actualizaciones',
-        'settings_check_desc': 'Una vez al día, Glowback pregunta a GitHub si hay una versión nueva.',
-        'settings_check_now': 'Buscar',
-        'settings_new': 'Glowback {version} está disponible',
         'settings_lang': 'Idioma',
         'settings_lang_label': 'Idioma de la interfaz',
         'lang_auto': 'Idioma de Windows',
@@ -3284,15 +3235,10 @@ STRINGS = {
         'state_dark': 'LED apagados',
         'tip_device': 'Glowback: los LED muestran su propio efecto',
         'home_leds_title': 'Número de LED',
-        'home_update_title': 'Actualizaciones',
         'home_light': 'Enciéndela o apágala, ajusta su brillo, su color y su modo',
         'home_leds': 'Cuántos LED controla Glowback ahora',
-        'home_update': 'Las nuevas versiones de Glowback, instaladas desde Home Assistant',
     },
     'de': {
-        'update_downloading': 'Glowback {version} wird heruntergeladen …',
-        'update_installing': 'Das Update wird installiert. Glowback startet danach von selbst neu.',
-        'update_failed': 'Das Update konnte nicht installiert werden ({error}). Die Download-Seite wird geöffnet.',
         'start_windows': 'Mit Windows starten',
         'mode': 'Modus',
         'zones': 'Jede LED folgt ihrer Zone',
@@ -3330,13 +3276,6 @@ STRINGS = {
         'state_paused': 'Pausiert',
         'state_none': 'Suche nach LEDs …',
         'about': 'Info',
-        'updates': 'Nach Updates suchen',
-        'auto_check': 'Automatisch suchen',
-        'up_to_date': 'Aktuell',
-        'check_failed': 'Fehler',
-        'update_to': 'Auf {version} aktualisieren',
-        'update_title': 'Glowback {version} ist verfügbar',
-        'update_text': 'Zum Herunterladen hier klicken.',
         'ha_setup': 'Einrichten',
         'ha_connected': 'Verbunden',
         'ha_connecting': 'Verbinde…',
@@ -3427,9 +3366,6 @@ STRINGS = {
         'settings_start_desc': 'Glowback startet bei der Anmeldung im Hintergrund.',
         'startup_store_desc': 'Schalte Glowback in den Autostart-Apps von Windows ein oder aus.',
         'settings_updates': 'Updates',
-        'settings_check_desc': 'Einmal am Tag fragt Glowback bei GitHub nach einer neuen Version.',
-        'settings_check_now': 'Suchen',
-        'settings_new': 'Glowback {version} ist verfügbar',
         'settings_lang': 'Sprache',
         'settings_lang_label': 'Sprache der Oberfläche',
         'lang_auto': 'Windows-Sprache',
@@ -3521,15 +3457,10 @@ STRINGS = {
         'state_dark': 'LEDs aus',
         'tip_device': 'Glowback: die LEDs zeigen ihren eigenen Effekt',
         'home_leds_title': 'Anzahl der LEDs',
-        'home_update_title': 'Updates',
         'home_light': 'Ein- und ausschalten, Helligkeit, Farbe und Modus einstellen',
         'home_leds': 'Wie viele LEDs Glowback gerade steuert',
-        'home_update': 'Neue Glowback-Versionen, aus Home Assistant installiert',
     },
     'it': {
-        'update_downloading': 'Download di Glowback {version}…',
-        'update_installing': "Installazione dell'aggiornamento. Glowback si riavvierà da solo.",
-        'update_failed': "Impossibile installare l'aggiornamento ({error}). Apro la pagina di download.",
         'start_windows': 'Avvia con Windows',
         'mode': 'Modalità',
         'zones': 'Ogni LED segue la sua zona',
@@ -3567,13 +3498,6 @@ STRINGS = {
         'state_paused': 'In pausa',
         'state_none': 'Ricerca dei LED…',
         'about': 'Informazioni',
-        'updates': 'Controlla aggiornamenti',
-        'auto_check': 'Controlla automaticamente',
-        'up_to_date': 'Aggiornato',
-        'check_failed': 'Errore',
-        'update_to': 'Aggiorna alla {version}',
-        'update_title': 'Glowback {version} è disponibile',
-        'update_text': 'Fai clic qui per scaricarlo.',
         'ha_setup': 'Configura',
         'ha_connected': 'Connesso',
         'ha_connecting': 'Connessione…',
@@ -3664,9 +3588,6 @@ STRINGS = {
         'settings_start_desc': "Glowback si avvia in background all'accesso.",
         'startup_store_desc': 'Attiva o disattiva Glowback nelle app di avvio di Windows.',
         'settings_updates': 'Aggiornamenti',
-        'settings_check_desc': 'Una volta al giorno, Glowback chiede a GitHub se è uscita una nuova versione.',
-        'settings_check_now': 'Controlla',
-        'settings_new': 'Glowback {version} è disponibile',
         'settings_lang': 'Lingua',
         'settings_lang_label': "Lingua dell'interfaccia",
         'lang_auto': 'Lingua di Windows',
@@ -3758,15 +3679,10 @@ STRINGS = {
         'state_dark': 'LED spenti',
         'tip_device': 'Glowback: i LED mostrano il loro effetto',
         'home_leds_title': 'Numero di LED',
-        'home_update_title': 'Aggiornamenti',
         'home_light': 'Accendila o spegnila, regola luminosità, colore e modalità',
         'home_leds': 'Quanti LED gestisce Glowback in questo momento',
-        'home_update': 'Le nuove versioni di Glowback, installate da Home Assistant',
     },
     'pt': {
-        'update_downloading': 'Baixando o Glowback {version}…',
-        'update_installing': 'Instalando a atualização. O Glowback vai reiniciar sozinho.',
-        'update_failed': 'Não foi possível instalar a atualização ({error}). Abrindo a página de download.',
         'start_windows': 'Iniciar com o Windows',
         'mode': 'Modo',
         'zones': 'Cada LED segue sua zona',
@@ -3804,13 +3720,6 @@ STRINGS = {
         'state_paused': 'Pausado',
         'state_none': 'Procurando LEDs…',
         'about': 'Sobre',
-        'updates': 'Verificar atualizações',
-        'auto_check': 'Verificar automaticamente',
-        'up_to_date': 'Atualizado',
-        'check_failed': 'Falhou',
-        'update_to': 'Atualizar para {version}',
-        'update_title': 'Glowback {version} está disponível',
-        'update_text': 'Clique aqui para baixar.',
         'ha_setup': 'Configurar',
         'ha_connected': 'Conectado',
         'ha_connecting': 'Conectando…',
@@ -3901,9 +3810,6 @@ STRINGS = {
         'settings_start_desc': 'O Glowback inicia em segundo plano quando você entra no Windows.',
         'startup_store_desc': 'Ative ou desative o Glowback nos aplicativos de inicialização do Windows.',
         'settings_updates': 'Atualizações',
-        'settings_check_desc': 'Uma vez por dia, o Glowback pergunta ao GitHub se saiu uma nova versão.',
-        'settings_check_now': 'Verificar',
-        'settings_new': 'O Glowback {version} está disponível',
         'settings_lang': 'Idioma',
         'settings_lang_label': 'Idioma da interface',
         'lang_auto': 'Idioma do Windows',
@@ -3995,10 +3901,8 @@ STRINGS = {
         'state_dark': 'LEDs apagados',
         'tip_device': 'Glowback: os LEDs mostram o próprio efeito',
         'home_leds_title': 'Número de LEDs',
-        'home_update_title': 'Atualizações',
         'home_light': 'Ligue ou desligue, ajuste o brilho, a cor e o modo',
         'home_leds': 'Quantos LEDs o Glowback controla agora',
-        'home_update': 'As novas versões do Glowback, instaladas pelo Home Assistant',
     },
 }
 LANGS = tuple(STRINGS)
@@ -4056,7 +3960,6 @@ def save_settings(data):
                 json.dump(merged, f, indent=1)
         except OSError:
             pass
-
 
 
 def icon_pixels(size, paused=False):
@@ -5034,8 +4937,8 @@ def cmd_sync_when(values):
 
 class Tray:
     """Notification-area icon: pause/resume, mode, brightness, start with Windows, quit."""
-    WM_TRAY, WM_CLOSE_APP, WM_UPDATE, WM_CHECKED = 0x8001, 0x8002, 0x8003, 0x8004
-    WM_HA, WM_HA_INSTALL = 0x8005, 0x8006  # posted by the Home Assistant thread
+    WM_TRAY, WM_CLOSE_APP = 0x8001, 0x8002
+    WM_HA = 0x8005  # posted by the Home Assistant thread
     WM_OPEN_APP, WM_SYNC = 0x8007, 0x8008  # Glowback launched again; something shown changed (any thread)
 
     def __init__(self, state, stop, argv):
@@ -5046,7 +4949,6 @@ class Tray:
         on, off = ensure_icons()
         self.icon_path = on
         self.painter, self.items = None, []
-        self.balloon = None
         cx, cy = user32.GetSystemMetrics(49), user32.GetSystemMetrics(50)  # SM_CXSMICON, SM_CYSMICON
         self.icons = (user32.LoadImageW(None, on, 1, cx, cy, 0x10), user32.LoadImageW(None, off, 1, cx, cy, 0x10))
         self._proc_ref = WNDPROC(self._proc)
@@ -5055,7 +4957,6 @@ class Tray:
         wc.cbSize, wc.lpfnWndProc, wc.hInstance, wc.lpszClassName = sizeof(wc), self._proc_ref, hinst, "GlowbackAOCTray"
         user32.RegisterClassExW(byref(wc))
         self.flyout, self.flyout_closed, self.autostart, self.fly_place = None, 0.0, False, None
-        self.checking, self.check_result, self.check_time = False, None, 0.0  # "check for updates" button
         self.hover = self.hover_seg = None
         self.ha, self.ha_dialog = None, None  # Home Assistant connection and its window
         self.matter = None  # the Matter light (Apple Home, Google Home...), when it is on
@@ -5087,28 +4988,6 @@ class Tray:
     def refresh(self, info=None):
         shell32.Shell_NotifyIconW(1, byref(self._nid(info)))  # NIM_MODIFY
 
-    def start_update(self):
-        """Download, verify and install the new version in the background, then quit (it restarts itself)."""
-        info, s = getattr(self.state, "update_info", None), self.state
-        if not info or getattr(self, "updating", False):
-            return
-        self.updating, self.balloon = True, None
-        self.refresh(("Glowback AOC", tr("update_downloading", version=s.new_version)))
-
-        def work():
-            try:
-                apply_update(info)
-                log(f"Updating to {s.new_version}")
-                self.refresh(("Glowback AOC", tr("update_installing")))
-                time.sleep(1.5)
-                k32.SetEvent(self.stop.h)  # quit: the new version starts on its own
-            except Exception as e:
-                log(f"Update failed: {e!r}")
-                self.updating = False
-                self.refresh(("Glowback AOC", tr("update_failed", error=str(e) or e.__class__.__name__)))
-                os.startfile(update_url(s))
-
-        threading.Thread(target=work, name="glowback-updating", daemon=True).start()
 
     def close_from_thread(self):
         user32.PostMessageW(self.hwnd, self.WM_CLOSE_APP, 0, 0)
@@ -5193,8 +5072,6 @@ class Tray:
                 self._menu()
             elif event == 0x0203:  # double click: the app
                 self.open_app()
-            elif event == 0x0405 and self.balloon == "update":  # NIN_BALLOONUSERCLICK
-                self.start_update()
             return 0
         if msg == self.WM_OPEN_APP:  # Glowback launched again (Start menu...): show this one's window
             self.open_app()
@@ -5203,32 +5080,9 @@ class Tray:
             self.refresh()
             self._changed()
             return 0
-        if msg == self.WM_UPDATE:  # posted by the update checker thread
-            self.balloon = "update"
-            self.refresh((tr("update_title", version=self.state.new_version), tr("update_text")))
-            if self.flyout and self.painter:
-                self._fit_flyout()
-            if self.app:
-                self.app.invalidate()
-            return 0
-        if msg == self.WM_CHECKED:  # posted by check_now() once GitHub answered
-            self.checking, self.check_time = False, time.monotonic()
-            if self.flyout and self.painter:
-                user32.KillTimer(self.flyout, 1)
-                self._fit_flyout()  # a new version adds the "Update to" row
-            elif self.check_result == "found" and not (self.app and self.app.hwnd):
-                self.balloon = "update"
-                self.refresh((tr("update_title", version=self.state.new_version), tr("update_text")))
-            if self.app:
-                self.app.invalidate()
-            return 0
         if msg == self.WM_HA:  # Home Assistant changed a setting, or its connection status changed
             self.refresh()
             self._changed()
-            return 0
-        if msg == self.WM_HA_INSTALL:  # "Install" on Glowback's update entity in Home Assistant
-            if getattr(self.state, "update_info", None):
-                self.start_update()
             return 0
         if msg == 0x002C and self.painter:  # WM_MEASUREITEM (menu)
             mis = MEASUREITEMSTRUCT.from_address(lparam)
@@ -5272,12 +5126,6 @@ class Tray:
         s = self.state
         status, dot = s.status()
         items = [dict(kind="header", status=status, state=dot)]
-        if s.new_version:  # the "check for updates" row becomes the one that downloads and installs it
-            update = dict(kind="action", id=26, icon="sync", text=tr("update_to", version=s.new_version), accent=True,
-                          highlight=True, busy=getattr(self, "updating", False))
-        else:
-            update = dict(kind="action", id=26, icon="sync", text=tr("updates"), busy=self.checking,
-                          status=self._check_status(), statuses=(tr("up_to_date"), tr("check_failed"), "v00.00.00"))
         items += [dict(kind="action", id=29, icon="window", text=tr("open_app")),
                   dict(kind="sep"),
                   dict(kind="toggle", id=1, icon="light", text=tr("ambilight"), on=s.lit()),
@@ -5294,14 +5142,11 @@ class Tray:
                   dict(kind="segments", id=10, icon="sun", text=tr("brightness"), values=(25, 50, 75, 100),
                        value=round(s.brightness)),
                   dict(kind="sep"), dict(kind="label", text=tr("about")),
-                  update,
-                  dict(kind="toggle", id=24, icon="clock", text=tr("auto_check"), on=s.check_updates),
                   dict(kind="action", id=23, icon="person", text=tr("made_by", author=AUTHOR), link=True),
                   dict(kind="action", id=22, icon="star", text=tr("star"), accent=True, link=True),
                   dict(kind="action", id=21, icon="doc", text=tr("open_log")),
                   dict(kind="sep"),
                   dict(kind="action", id=99, icon="quit", text=tr("quit"))]
-        items = [it for it in items if it.get("id") not in (24, 26)]  # manual fork updates
         for i, it in enumerate(items):
             if i == self.hover:
                 it["hover_seg"] = self.hover_seg
@@ -5335,46 +5180,9 @@ class Tray:
             return tr("ha_error"), MenuPainter.AMBER, "warning"
         return tr("ha_setup"), MenuPainter.MUTED, None
 
-    def _check_status(self):
-        """Result of the last "check for updates" click, kept 10 minutes: (text, colour, glyph) or None."""
-        if self.checking or not self.check_result or time.monotonic() - self.check_time > 600:
-            return None
-        if self.check_result == "found" and self.state.new_version:
-            return f"v{self.state.new_version}", MenuPainter.ACCENT, None
-        if self.check_result == "latest":
-            return tr("up_to_date"), MenuPainter.GREEN, "check"
-        return tr("check_failed"), MenuPainter.AMBER, "warning"
-
-    def check_now(self):
-        """The "check for updates" button: asks GitHub in the background while the row shows a loader."""
-        if self.checking:
-            return
-        self.checking, self.check_result = True, None
-        if self.flyout:
-            user32.SetTimer(self.flyout, 1, 33, None)
-        s, started = self.state, time.monotonic()
-
-        def work():
-            try:
-                info = latest_release()
-                tag = info["version"]
-                if tag and _version_tuple(tag) > _version_tuple(__version__):
-                    s.new_version, s.update_page, s.update_info = tag, info["page"], info
-                    log(f"Update available: {tag}")
-                    result = "found"
-                else:
-                    result = "latest"
-            except Exception as e:  # offline, rate limited...
-                log(f"Update check failed ({e.__class__.__name__}: {e})")
-                result = "error"
-            time.sleep(max(0.0, 0.8 - (time.monotonic() - started)))  # long enough to see the loader
-            self.check_result = result
-            user32.PostMessageW(self.hwnd, self.WM_CHECKED, 0, 0)
-
-        threading.Thread(target=work, name="glowback-check", daemon=True).start()
 
     def _fit_flyout(self):
-        """Resizes the open panel to its content (a row appears when a new version is found), still docked."""
+        """Resizes the open panel to its content, still docked."""
         _, w, h = self._layout()
         pt, work, screen, bar = self.fly_place
         x, y = dock_flyout(pt, w, h, self.painter.px(12), work, screen, bar)
@@ -5428,8 +5236,6 @@ class Tray:
             dwmapi.DwmSetWindowAttribute(self.flyout, attr, byref(v), 4)
         user32.ShowWindow(self.flyout, 5)  # SW_SHOW
         user32.SetForegroundWindow(self.flyout)
-        if self.checking:  # reopened while a check is running: keep the loader turning
-            user32.SetTimer(self.flyout, 1, 33, None)
 
     def _hit(self, x, y):
         """(row, part) under the mouse: part is a brightness choice, or "close" for the header's button."""
@@ -5488,17 +5294,13 @@ class Tray:
         elif cid == 20 and not PACKAGE:
             set_autostart(not self.autostart, self.argv)
             self.autostart = autostart_enabled()
-        elif cid == 24:
-            s.update(check_updates=not s.check_updates)
         elif cid == 11:
             if seg is not None:
                 s.update(mode=MODES[seg])
         elif cid == 10:
             if seg is not None:
                 s.update(brightness=items[i]["values"][seg])
-        elif cid == 26 and not s.new_version:
-            self.check_now()
-        else:  # links, update, quit: close the panel first
+        else:  # links and quit: close the panel first
             user32.PostMessageW(self.flyout, 0x0010, 0, 0)
             if cid == 21:
                 os.startfile(LOG_PATH)
@@ -5506,8 +5308,6 @@ class Tray:
                 os.startfile(REPO_URL)
             elif cid == 23:
                 os.startfile(AUTHOR_URL)
-            elif cid in (25, 26):  # a new version is out: download and install it
-                self.start_update()
             elif cid == 20:  # the Store version: Windows' startup apps
                 os.startfile(STARTUP_SETTINGS)
             elif cid == 27:
@@ -5527,12 +5327,6 @@ class Tray:
             return 0
         if msg == 0x0014:  # WM_ERASEBKGND: painted in WM_PAINT
             return 1
-        if msg == 0x0113:  # WM_TIMER: the update loader turns
-            if self.checking:
-                user32.InvalidateRect(hwnd, None, False)
-            else:
-                user32.KillTimer(hwnd, 1)
-            return 0
         if msg == 0x0200 and self.painter:  # WM_MOUSEMOVE
             x, y = ctypes.c_short(lparam & 0xFFFF).value, ctypes.c_short((lparam >> 16) & 0xFFFF).value
             hit = self._hit(x, y)
@@ -5567,59 +5361,6 @@ class Tray:
         return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
 
-def latest_release():
-    """Fork updates are manual and must include the bundled core."""
-    raise OSError("Glowback AOC uses manual updates; run a newer AOC installer.")
-
-
-def install_kind():
-    if PACKAGE:
-        return "store"  # updated by the Microsoft Store
-    if getattr(sys, "frozen", False):
-        here = os.path.dirname(sys.executable)
-        return "installer" if os.path.exists(os.path.join(here, "unins000.exe")) else "portable"
-    return "pip" if "site-packages" in os.path.abspath(__file__).lower() else "script"
-
-
-def _fetch(url, dest=None):
-    """HTTPS download from GitHub only. Returns bytes, or the SHA-256 of the file written to `dest`."""
-    import hashlib
-    import urllib.request
-    if not url.startswith(("https://github.com/", "https://objects.githubusercontent.com/")):
-        raise OSError("unexpected download location")
-    req = urllib.request.Request(url, headers={"User-Agent": f"Glowback/{__version__}"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        if dest is None:
-            return r.read()
-        h = hashlib.sha256()
-        with open(dest, "wb") as f:
-            while True:
-                chunk = r.read(1 << 16)
-                if not chunk:
-                    break
-                f.write(chunk)
-                h.update(chunk)
-        return h.hexdigest()
-
-
-def apply_update(info):
-    """Never replace the fork with an upstream or single-file update."""
-    raise OSError("Glowback AOC uses manual updates; run a newer AOC installer.")
-
-
-def _version_tuple(v):
-    import re
-    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
-
-
-def update_url(state):
-    """Installed with GlowbackSetup.exe: download the new installer. Otherwise: the release page."""
-    if getattr(sys, "frozen", False) and os.path.exists(os.path.join(os.path.dirname(sys.executable), "unins000.exe")):
-        return REPO_URL + "/releases/latest/download/GlowbackSetup.exe"
-    return getattr(state, "update_page", None) or REPO_URL + "/releases/latest"
-
-
-
 def run_with_tray(args, stop, state, argv):
     try:
         tray = Tray(state, stop, argv)
@@ -5627,8 +5368,7 @@ def run_with_tray(args, stop, state, argv):
         log(f"Tray icon unavailable ({e}), running without it.")
         HomeAssistant(state, stop).start()
         return run(args, stop, state)
-    tray.ha = HomeAssistant(state, stop, notify=lambda: user32.PostMessageW(tray.hwnd, Tray.WM_HA, 0, 0),
-                            install=lambda: user32.PostMessageW(tray.hwnd, Tray.WM_HA_INSTALL, 0, 0)).start()
+    tray.ha = HomeAssistant(state, stop, notify=lambda: user32.PostMessageW(tray.hwnd, Tray.WM_HA, 0, 0)).start()
     state.notify = lambda: user32.PostMessageW(tray.hwnd, Tray.WM_SYNC, 0, 0)
     worker_error = []
 
@@ -5646,8 +5386,8 @@ def run_with_tray(args, stop, state, argv):
     t.start()
     if matter_settings().get("on"):
         tray.matter = matter_start(state, tray.matter_notify)
-    if not (args.from_autostart or args.after_update):  # by hand (Start menu, installer): the window. At sign-in
-        tray.open_app()  # or after an update (maybe started from Home Assistant): in the background
+    if not args.from_autostart:  # show the window when launched by hand
+        tray.open_app()
     tray.loop()
     k32.SetEvent(stop.h)
     if tray.matter:
@@ -5665,7 +5405,6 @@ def run_with_tray(args, stop, state, argv):
 HA_PREFIX = "homeassistant"  # Home Assistant's MQTT discovery prefix
 HA_EFFECTS = {"Zones": "zones", "Average": "average", "Color": "color", "Gradient": "gradient",
               "Music": "music"}  # light effects <-> Glowback modes
-HA_PICTURE = "https://raw.githubusercontent.com/Ilyomix/glowback/main/docs/img/icon-192.png"
 
 
 class DATA_BLOB(ctypes.Structure):
@@ -5881,14 +5620,14 @@ def ha_error_text(e):
 
 class HomeAssistant:
     """Glowback as a device in Home Assistant, through MQTT discovery: a light (ambient light on/off, brightness,
-    color, mode as an effect), the number of LEDs and an update entity. Own thread; reconnects and follows the
+    color, mode as an effect) and the number of LEDs. Own thread; reconnects and follows the
     settings."""
 
-    def __init__(self, state, stop, notify=lambda: None, install=lambda: None):
-        self.state, self.stop, self.notify, self.install = state, stop, notify, install
+    def __init__(self, state, stop, notify=lambda: None):
+        self.state, self.stop, self.notify = state, stop, notify
         self.status, self.error = "off", ""  # off, connecting, connected, error
         self.wake = threading.Event()
-        self.node = machine_id()
+        self.node = "aoc_" + machine_id()
         self.base = f"glowback/{self.node}"
         self._saved = None
 
@@ -5948,7 +5687,7 @@ class HomeAssistant:
                       will=(available, "offline"))
         client.connect()
         try:
-            client.subscribe(self.base + "/set", self.base + "/update/install", HA_PREFIX + "/status")
+            client.subscribe(self.base + "/set", HA_PREFIX + "/status")
             self._announce(client)
             self._set_status("connected")
             log(f"Home Assistant: connected to {cfg['host']}:{cfg['port']}")
@@ -5958,8 +5697,8 @@ class HomeAssistant:
                 if message:
                     self._handle(client, *message)
                 s = self.state
-                now = (s.version, s.leds, s.new_version)
-                if now != seen:  # changed in the panel, by a new device, or a new version is out
+                now = (s.version, s.leds)
+                if now != seen:  # settings or connected devices changed
                     seen = now
                     self._publish_state(client)
                 if time.monotonic() > next_look:
@@ -5990,9 +5729,6 @@ class HomeAssistant:
             "sensor": dict(name="LEDs", unique_id=f"glowback_{self.node}_leds", icon="mdi:led-strip-variant",
                            state_topic=self.base + "/state", value_template="{{ value_json.leds }}",
                            state_class="measurement", entity_category="diagnostic", **common),
-            "update": dict(name=None, unique_id=f"glowback_{self.node}_update", state_topic=self.base + "/update",
-                           command_topic=self.base + "/update/install", payload_install="install",
-                           entity_picture=HA_PICTURE, **common),
         }
 
     def _announce(self, client):
@@ -6004,7 +5740,7 @@ class HomeAssistant:
     def _forget(self, client):
         for component in self._configs():
             client.publish(f"{HA_PREFIX}/{component}/glowback_{self.node}/config", b"", retain=True)
-        for topic in ("/state", "/update", "/availability"):
+        for topic in ("/state", "/availability"):
             client.publish(self.base + topic, b"", retain=True)
         log("Home Assistant: Glowback removed")
 
@@ -6014,9 +5750,6 @@ class HomeAssistant:
         client.publish(self.base + "/state", {"state": "ON" if s.lit() else "OFF", "brightness": round(s.brightness),
                                               "effect": effect, "color_mode": "rgb",
                                               "color": dict(zip("rgb", rgb(s.color))), "leds": s.leds}, retain=True)
-        client.publish(self.base + "/update", {"installed_version": __version__,
-                                               "latest_version": s.new_version or __version__, "title": "Glowback AOC",
-                                               "release_url": REPO_URL + "/releases/latest"}, retain=True)
 
     def _handle(self, client, topic, payload):
         if topic == self.base + "/set":
@@ -6040,8 +5773,6 @@ class HomeAssistant:
                 self.state.update(**change)
                 self.notify()
             self._publish_state(client)
-        elif topic == self.base + "/update/install" and payload.strip() == b"install":
-            self.install()
         elif topic == HA_PREFIX + "/status" and payload.strip() == b"online":  # Home Assistant restarted
             self._announce(client)
 
@@ -6065,7 +5796,7 @@ def ha_forget_now():
 def types_state():
     """A stand-in State for code that only needs its attributes."""
     import types
-    return types.SimpleNamespace(enabled=False, brightness=100, mode="zones", leds=0, new_version=None, version=0)
+    return types.SimpleNamespace(enabled=False, brightness=100, mode="average", leds=0, version=0)
 
 
 def cmd_home_assistant(value):
@@ -6499,7 +6230,6 @@ def ccm_decrypt(key, nonce, data, aad=b"", mic_len=16):
 
 # Matter TLV (Core spec, appendix A) and Matter operational certificates (chapter 6.5): TLV <-> X.509 for checking
 # signatures, the CSR a device sends, the DAC key.
-
 
 
 class TlvSigned(int):
@@ -9835,8 +9565,6 @@ class AppWindow:
         else:
             user32.KillTimer(self.hwnd, 1)
         user32.SetTimer(self.hwnd, 2, 1000, None)  # LED count, Home Assistant status...
-        if self.tray.checking:
-            user32.SetTimer(self.hwnd, 3, 33, None)  # the update check's loader
 
     # ---- display lists
     def S(self, *shape, side=False):
@@ -10703,8 +10431,7 @@ class AppWindow:
         y += h + p(28)
         y = self._label(y, tr("home_entities"))
         rows = (("light", tr("ambilight"), tr("home_light"), "light.glowback"),
-                ("monitor", tr("home_leds_title"), tr("home_leds"), "sensor.glowback_leds"),
-                ("sync", tr("home_update_title"), tr("home_update"), "update.glowback"))
+                ("monitor", tr("home_leds_title"), tr("home_leds"), "sensor.glowback_leds"))
         rh = p(64)
         self._card(y, rh * len(rows))
         f = self.painter.f_small
@@ -11022,13 +10749,6 @@ class AppWindow:
             else:
                 set_autostart(not t.autostart, t.argv)
                 t.autostart = autostart_enabled()
-        elif wid == "auto_check":
-            s.update(check_updates=not s.check_updates)
-        elif wid == "check":
-            t.check_now()
-            self._timers()
-        elif wid == "update":
-            t.start_update()
         elif wid == "ha:setup":
             t.ha_window()
         elif wid == "ha:disconnect":
@@ -11357,8 +11077,6 @@ class AppWindow:
                 if (self.state.preview or self.state.thumb) and r and r[3] > r[1]:
                     user32.InvalidateRect(hwnd, byref(wt.RECT(*r)), False)  # only the preview moves
                 return 0
-            if wparam == 3 and not self.tray.checking:
-                user32.KillTimer(hwnd, 3)
             self.invalidate()
             return 0
         if msg == 0x0200:  # WM_MOUSEMOVE
@@ -11501,12 +11219,9 @@ def parse_args(argv=None):
     p.add_argument("--install", action="store_true", help="start with Windows + Start menu entry (keeps the other options)")
     p.add_argument("--uninstall", action="store_true", help="stop Glowback and remove it from startup, Start menu and app data")
     p.add_argument("--autostart", choices=["on", "off"], help="start Glowback with Windows (with the other options given)")
-    p.add_argument("--check-updates", choices=["on", "off"],
-                   help="look for a new version on GitHub once a day (saved, disabled in the AOC fork; updates are manual)")
     p.add_argument("--background", action="store_true", help="detach from the console (log in %%LOCALAPPDATA%%\\GlowbackAOC)")
     p.add_argument("--from-autostart", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--pause-at-end", action="store_true", help=argparse.SUPPRESS)  # Start menu tools
-    p.add_argument("--after-update", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("-v", "--verbose", action="store_true", help="print fps")
     p.add_argument("--version", action="version", version=f"glowback-aoc {__version__}")
     if sys.stderr is None:
@@ -11525,10 +11240,10 @@ def _passthrough(raw):
             continue
         if a in ("--install", "--uninstall", "--from-autostart", "--background", "--stop"):
             continue
-        if a in ("--autostart", "--check-updates"):
+        if a == "--autostart":
             skip = True
             continue
-        if a.startswith(("--autostart=", "--check-updates=")):
+        if a.startswith("--autostart="):
             continue
         out.append(a)
     return out
@@ -11544,10 +11259,6 @@ def main(argv=None):
     if args.gradient is not None and clean_stops(args.gradient) is None:
         sys.exit("--gradient: 2 to 4 colors like #FF0080,#7928CA")
     set_lang(args.lang or load_settings().get("lang") or detect_lang())  # the app's Settings page can choose it
-    try:  # leftover of a previous in-place update
-        os.remove((sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__)) + ".old")
-    except OSError:
-        pass
     keep = _passthrough(raw)
     if args.stop:
         request_stop()
@@ -11564,11 +11275,6 @@ def main(argv=None):
     if args.uninstall:
         cmd_uninstall()
         return
-    if args.check_updates:  # the installer runs this to save its "check for a new version" box
-        save_settings({"check_updates": False})
-        print("Glowback AOC uses manual updates. Run a newer AOC installer to update.")
-        if not (args.install or args.autostart):
-            return
     if args.install:
         cmd_install(keep)
         return
@@ -11594,8 +11300,6 @@ def main(argv=None):
     stop = StopSignal()
     relaunch = replaced = False
     if stop.already_running:
-        if args.after_update:
-            stop = _other_quit(stop, 100)  # the previous version is quitting
         if stop.already_running and (args.test or args.calibrate):
             print(tr("pausing"))
             request_stop(quiet=True)
