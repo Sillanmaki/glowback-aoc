@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "glowback-aoc"
-version = "0.8.0+aoc.3"
+version = "0.8.0+aoc.4"
 description = "Unofficial Glowback AOC fork with a bundled AG276UZD WinUSB backend"
 readme = "README.md"
 license = "MIT"
