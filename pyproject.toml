@@ -24,7 +24,7 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Sillanmaki/glowback"
+Homepage = "https://github.com/Sillanmaki/glowback-aoc"
 Issues = "https://github.com/Sillanmaki/aoc-light-control/issues"
 
 [project.scripts]
