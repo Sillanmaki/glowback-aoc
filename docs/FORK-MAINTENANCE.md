@@ -24,8 +24,10 @@ python tools/build_windows.py --iscc "C:\path\to\Inno Setup 7\ISCC.exe"
 ```
 
 The output is `dist/GlowbackAOCSetup.exe` and its SHA-256 checksum.
-The manual Release workflow builds the same installer on a disposable Windows
-runner and checks installation and removal there.
+The Windows installer workflow builds the same installer on a disposable Windows
+runner and checks installation and removal there. Updating the package version on
+`main` triggers a pre-release after the build passes. For a manual run, select
+`publish` to publish a pre-release; otherwise the installer remains an artifact.
 
 The app, startup value, settings folder and installer AppId belong to this fork.
 Home Assistant also uses a separate `aoc_` device prefix. Devices created by older
