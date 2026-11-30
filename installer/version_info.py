@@ -1,17 +1,10 @@
-"""Windows version resources for Glowback's .exe files (PyInstaller --version-file).
-
-Code signing through SignPath Foundation requires every signed file to carry the product name and the
-product version, the same for all files of a release (see CODE_SIGNING.md).
-
-    python installer/version_info.py 0.3.3 build/version   ->  build/version/app.txt, tray.txt, cli.txt
-"""
+"""Windows version resources for the installed app and command-line executable."""
 import os
 import re
 import sys
 
 EXES = [  # (output file, exe name, description shown by Windows in file properties and Task Manager)
     ("app.txt", "GlowbackAOC", "Glowback AOC"),  # installed app (PyInstaller --onedir)
-    ("tray.txt", "GlowbackAOCTray", "Glowback AOC"),  # portable app
     ("cli.txt", "glowback-aoc", "Glowback AOC command line"),  # portable command line, glowback-cli.exe once installed
 ]
 

@@ -1,50 +1,13 @@
-# Code signing policy
+# Code signing
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+Glowback AOC builds are currently unsigned. This fork does not use the original
+Glowback project's SignPath configuration or certificate.
 
-> [!NOTE]
-> **Not active yet.** Glowback's Windows files are signed from the first release built after SignPath Foundation accepts the project. Until then they are unsigned, and Windows SmartScreen may say *Windows protected your PC*: click *More info → Run anyway*. Every file can still be checked against the `SHA256SUMS.txt` of its release.
-
-## Signed files
-
-Every Windows file of a release is built from this repository by the [release workflow](.github/workflows/release.yml), on GitHub-hosted runners, and signed:
-
-| File | What it is |
-|---|---|
-| `GlowbackSetup.exe` | The installer |
-| `Glowback.exe`, `glowback-cli.exe`, `unins000.exe` | The app, its command line and its uninstaller, as installed by `GlowbackSetup.exe` |
-| `GlowbackTray.exe`, `glowback.exe` | The portable app and command line |
-
-Not signed by this project: `glowback.py` and the Python wheel (Python files carry no Windows signature, check them against `SHA256SUMS.txt`), and the open-source Python runtime files that PyInstaller packs inside the app.
-
-## How a release gets signed
-
-1. A version tag (`v1.2.3`) starts the [release workflow](.github/workflows/release.yml).
-2. It builds the apps and sends them to SignPath, then builds the installer from the signed apps and sends it too. The files SignPath accepts are listed in [installer/signpath](installer/signpath): each must carry the product name `Glowback` and the version of the release.
-3. SignPath checks that the files come from a run of this workflow on this repository.
-4. An approver approves each signing request in SignPath. Nothing is signed without that approval.
-5. The workflow checks the signatures, installs and uninstalls the signed build, then publishes the release and its `SHA256SUMS.txt`.
-
-## Team roles
-
-| Role | Members |
-|---|---|
-| Committers and reviewers | [Ilyomix](https://github.com/Ilyomix) |
-| Approvers | [Ilyomix](https://github.com/Ilyomix) |
-
-Changes from anyone else arrive as pull requests, which a committer reviews before merging. Team members use multi-factor authentication on GitHub and SignPath.
-
-## Privacy
-
-Glowback has no telemetry and collects no personal data. The only request it makes on its own is a daily update check on GitHub, which can be turned off in the installer and in the app. Other connections stay on your PC or your home network, or go where you point Glowback: OpenRGB, your own Home Assistant once you connect it, and the Matter apps you pair (Apple Home, Google Home…) once you turn Matter on. Details in the [privacy policy](PRIVACY.md).
-
-## Check a file
-
-Right-click the file, then *Properties → Digital Signatures*: the signer is *SignPath Foundation*. Or in PowerShell:
+The Windows build produces `GlowbackAOCSetup.exe` and a SHA-256 checksum:
 
 ```powershell
-Get-AuthenticodeSignature .\GlowbackSetup.exe | Format-List Status, SignerCertificate
-Get-FileHash .\GlowbackSetup.exe   # compare with SHA256SUMS.txt of the release
+Get-FileHash .\GlowbackAOCSetup.exe -Algorithm SHA256
 ```
 
-A signed file that doesn't come from this repository's releases is not Glowback: please [report it](https://github.com/Ilyomix/glowback/issues).
+An unsigned installer can trigger a Windows reputation warning. A matching hash
+verifies the download against the published build; it is not a digital signature.

@@ -1,6 +1,6 @@
 {
   "source_repository": "https://github.com/Sillanmaki/aoc-light-control",
-  "source_commit": "698783eec6785f5436adcac0d42053e82a90205e",
+  "source_commit": "917803692ced8ced2e6bbc7686cdc515c032e5d1",
   "files": {
     "aoc_light_control/__init__.py": "7047697b1bc3322237d3e130325720dfff3a8cf88c74659975b8adc3fb19ed13",
     "aoc_light_control/__main__.py": "935a1c1166b0c1ea35a82256345000bf2c73ded718d77773bc27a71ecce28f7d",

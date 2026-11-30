@@ -1,22 +1,14 @@
 #!/usr/bin/env python3
 """
-Glowback - ambient light for any monitor with RGB LEDs on the back.
+Glowback AOC - screen-reactive lighting for the AOC AG276UZD.
 
-Real-time, screen-synced bias lighting for every Windows "Dynamic Lighting"
-(HID LampArray) device: monitors with rear RGB (e.g. AOC AGON PRO Light FX),
-LED strips, cases... Each LED follows the part of the image it sits behind,
-like Philips Ambilight - no camera, no vendor app, no extra hardware.
+One whole-monitor RGB zone through the bundled AOC Light Control module.
 
-Single file, zero dependencies, pure Python + Win32 (ctypes).
+    glowback-aoc --list     show devices and screens
+    glowback-aoc --test     test lighting
+    glowback-aoc --stop     stop the AOC instance
 
-    glowback                 start the ambilight (each LED follows its own zone)
-    glowback --mode average  one average color for all LEDs
-    glowback --mode music    the LEDs follow the sound the PC plays
-    glowback --list          show detected LED devices and screens
-    glowback --test          orientation test pattern
-    glowback --stop          stop the running instance
-
-https://github.com/Ilyomix/glowback  -  MIT License
+Based on Glowback by Ilyomix (https://github.com/Ilyomix/glowback), MIT License.
 """
 import argparse
 import base64
@@ -43,10 +35,10 @@ from array import array
 from ctypes import byref, sizeof
 from operator import itemgetter, mul
 
-__version__ = "0.8.0+aoc.1"
+__version__ = "0.8.0+aoc.2"
 
 if sys.platform != "win32":
-    sys.exit("Glowback runs on Windows 10/11 (it drives HID LampArray / Dynamic Lighting devices).")
+    sys.exit("Glowback AOC requires Windows 10/11.")
 
 try:
     from math import sumprod
@@ -4066,10 +4058,6 @@ def save_settings(data):
             pass
 
 
-def store_first_run():
-    """The fork never migrates settings or pairings from the upstream app."""
-    return
-
 
 def icon_pixels(size, paused=False):
     """BGRA pixels of the Glowback icon: a glowing ring, blue -> violet -> orange."""
@@ -5581,7 +5569,7 @@ class Tray:
 
 def latest_release():
     """Fork updates are manual and must include the bundled core."""
-    raise OSError("Glowback AOC uses manual updates; download the complete fork folder.")
+    raise OSError("Glowback AOC uses manual updates; run a newer AOC installer.")
 
 
 def install_kind():
@@ -5616,7 +5604,7 @@ def _fetch(url, dest=None):
 
 def apply_update(info):
     """Never replace the fork with an upstream or single-file update."""
-    raise OSError("Glowback AOC uses manual updates; download the complete fork folder.")
+    raise OSError("Glowback AOC uses manual updates; run a newer AOC installer.")
 
 
 def _version_tuple(v):
@@ -5630,10 +5618,6 @@ def update_url(state):
         return REPO_URL + "/releases/latest/download/GlowbackSetup.exe"
     return getattr(state, "update_page", None) or REPO_URL + "/releases/latest"
 
-
-def update_checker(state, stop, notify):
-    """Automatic update checks are disabled for this fork."""
-    return
 
 
 def run_with_tray(args, stop, state, argv):
@@ -10869,7 +10853,7 @@ class AppWindow:
             y += rh + p(28)
             y = self._label(y, tr("settings_updates"))
             self._card(y, rh)
-            self._row_text(y, rh, "sync", "Manual updates", "Download the complete Glowback AOC folder to update.")
+            self._row_text(y, rh, "sync", "Manual updates", "Run a newer Glowback AOC installer to update.")
             y += rh + p(28)
         y = self._label(y, tr("settings_lang"))
         self._card(y, rh)
@@ -11475,8 +11459,8 @@ def parse_args(argv=None):
                    help="2 to 4 colors of the gradient mode, from left to right (default: the app's)")
     p.add_argument("--screen", default="auto",
                    help="screen to follow: auto (EDID model match, else primary), primary, a number from --list, or a name")
-    p.add_argument("--device", default=None,
-                   help="LED devices to drive: part of a name or VID:PID, or 'all' (default: all but keyboards/mice)")
+    p.add_argument("--device", default="05F6:AC37",
+                   help="LED devices to drive: part of a name or VID:PID, or 'all' (default: 05F6:AC37)")
     p.add_argument("--fps", type=float, default=30, help="updates per second (default 30)")
     p.add_argument("--brightness", type=float, default=None, help="0-100 (default 100, or the tray setting)")
     p.add_argument("--boost", type=float, default=1.8, help="lifts dim colors, same hue; 1 = off (default 1.8)")
@@ -11491,8 +11475,8 @@ def parse_args(argv=None):
     p.add_argument("--grid", type=int, default=48, help="minimum capture grid width in cells (default 48)")
     p.add_argument("--mirror", action="store_true", help="swap left/right if your device reports mirrored positions")
     p.add_argument("--flip", action="store_true", help="swap top/bottom")
-    p.add_argument("--openrgb", nargs="?", const="127.0.0.1:6742", default="auto", metavar="HOST:PORT|off",
-                   help="OpenRGB SDK server whose devices are driven too (default: auto-detect on this PC; off to disable)")
+    p.add_argument("--openrgb", nargs="?", const="127.0.0.1:6742", default="off", metavar="HOST:PORT|off",
+                   help="OpenRGB SDK server whose devices are driven too (default: off)")
     p.add_argument("--home-assistant", metavar="mqtt://USER:PASSWORD@HOST[:PORT]|off",
                    help="show Glowback in Home Assistant through its MQTT broker (saved; off to remove it)")
     p.add_argument("--sync-when", action="append", metavar="WHEN:APP[@SCREEN]|always",
@@ -11551,7 +11535,6 @@ def main(argv=None):
     args = parse_args(raw)
     if PACKAGE and os.path.basename(sys.executable).lower().startswith("glowbackbackground"):
         args.background = args.from_autostart = True  # the Store package's startup task: no window
-    store_first_run()
     if args.color is not None and hex_color(args.color) is None:
         sys.exit("--color: a color like #FF8800")
     if args.gradient is not None and clean_stops(args.gradient) is None:
@@ -11579,7 +11562,7 @@ def main(argv=None):
         return
     if args.check_updates:  # the installer runs this to save its "check for a new version" box
         save_settings({"check_updates": False})
-        print("Glowback AOC uses manual updates. Download the complete fork folder to update.")
+        print("Glowback AOC uses manual updates. Run a newer AOC installer to update.")
         if not (args.install or args.autostart):
             return
     if args.install:
@@ -11599,7 +11582,7 @@ def main(argv=None):
         return
     saved = load_settings()
     if args.mode is None:
-        args.mode = saved.get("mode", "zones")
+        args.mode = saved.get("mode", "average")
     if args.brightness is None:
         args.brightness = saved.get("brightness", 100)
     enabled = saved.get("enabled", True) if args.from_autostart else True

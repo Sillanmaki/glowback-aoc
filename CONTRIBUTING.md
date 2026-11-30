@@ -1,30 +1,13 @@
-# Contributing to Glowback
+# Contributing
 
-## AOC fork
+For AOC protocol and WinUSB changes, work in
+[aoc-light-control](https://github.com/Sillanmaki/aoc-light-control), then refresh
+this fork's pinned module with `tools/vendor_aoc.py`. Keep the Glowback adapter
+small; capture and effects belong in Glowback.
 
-For this fork, AOC protocol/WinUSB changes belong in
-`Sillanmaki/aoc-light-control`. Refresh the pinned bundle with
-`tools/vendor_aoc.py`; do not patch a second copy of the protocol here.
-See `docs/FORK-MAINTENANCE.md`. The AOC fork intentionally bundles that
-standard-library-only package so it can be maintained independently.
+Run `python -m unittest discover -s tests -v`. Include real-device results when
+changing hardware behaviour. Report the physical monitor model and Windows
+version without private USB identifiers.
 
-The original project's guidance below applies to contributions sent upstream.
-This experimental fork is not an accepted exception to upstream policies.
-
-Thanks for helping more monitors glow!
-
-## Report a device (the most useful contribution)
-
-Open a [device report](https://github.com/Ilyomix/glowback/issues/new?template=device-report.yml) with:
-
-- your monitor or LED device model,
-- the output of `glowback --list`,
-- whether `glowback --test` shows the right orientation (and whether you needed `--mirror` / `--flip`),
-- a short video or GIF if you can. These make the README shine.
-
-## Code
-
-- Glowback is intentionally **one file with zero dependencies** (`glowback.py`, Python 3.9+, ctypes only). Keep it that way unless there is a strong reason.
-- Run `python glowback.py --list` and `python glowback.py --test` on real hardware before opening a PR.
-- Keep device-specific hacks out: device behaviour should come from the HID LampArray descriptor.
-- Roadmap items in the README are great first contributions.
+For contributions to the original Glowback project, follow its
+[contributing guide](https://github.com/Ilyomix/glowback/blob/main/CONTRIBUTING.md).

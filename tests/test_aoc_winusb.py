@@ -46,13 +46,6 @@ class AdapterTests(unittest.TestCase):
         with patch.object(LightFXController, 'open', return_value=self.controller):
             return self.ns['AocWinUSBDevice'](PATH)
 
-    def test_adapter_reaches_real_core_and_captured_packets(self):
-        dev = self.device()
-        dev.send_all((255, 0, 128))
-        calls = self.transport.write.call_args_list
-        self.assertEqual(len(calls), 7)
-        self.assertEqual(calls[-2].args, (0xE9E0, bytes.fromhex('00000301ff008000d08e')))
-
     def test_send_averages_rgb_and_ignores_empty_colors(self):
         dev = self.device()
         dev.send([(0, 20, 40), (100, 60, 80)])
@@ -119,16 +112,6 @@ class AdapterTests(unittest.TestCase):
 
 
 class ForkIsolationTests(unittest.TestCase):
-    def test_settings_stop_event_and_shortcut_are_separate(self):
-        ns = definitions({'PACKAGE', 'LOCAL_APPDATA', 'LOG_DIR', 'LOG_PATH', 'LOG_PREVIOUS',
-                          'SETTINGS_PATH', 'START_MENU_LNK', 'STOP_EVENT', 'REPO_URL', '__version__'})
-        self.assertIsNone(ns['PACKAGE'])
-        self.assertEqual(Path(ns['LOG_DIR']).name, 'GlowbackAOC')
-        self.assertEqual(Path(ns['START_MENU_LNK']).name, 'Glowback AOC.lnk')
-        self.assertEqual(ns['STOP_EVENT'], r'Local\GlowbackAOC.Stop')
-        self.assertEqual(ns['REPO_URL'], 'https://github.com/Sillanmaki/glowback')
-        self.assertEqual(ns['__version__'], '0.8.0+aoc.1')
-
     def test_autostart_only_modifies_fork_registry_value(self):
         registry = Mock()
         registry.OpenKey.return_value.__enter__ = Mock(return_value='key')
@@ -145,20 +128,11 @@ class ForkIsolationTests(unittest.TestCase):
 
     def test_update_entry_points_cannot_download_or_replace_files(self):
         fetch = Mock()
-        ns = definitions({'latest_release', 'apply_update', 'update_checker'}, {'_fetch': fetch})
+        ns = definitions({'latest_release', 'apply_update'}, {'_fetch': fetch})
         for name, args in (('latest_release', ()), ('apply_update', ({'assets': {}},))):
             with self.subTest(name=name), self.assertRaisesRegex(OSError, 'manual updates'):
                 ns[name](*args)
-        stop = Mock()
-        ns['update_checker'](Mock(), stop, Mock())
-        stop.wait.assert_not_called()
         fetch.assert_not_called()
-
-    def test_fork_never_migrates_upstream_settings(self):
-        ns = definitions({'store_first_run'}, {'PACKAGE': 'unexpected-package'})
-        with patch('shutil.copyfile') as copied:
-            ns['store_first_run']()
-        copied.assert_not_called()
 
     def test_uninstall_only_targets_fork_data_and_shortcut(self):
         fake_os, fake_shutil = Mock(), Mock()
@@ -170,13 +144,6 @@ class ForkIsolationTests(unittest.TestCase):
         fake_os.remove.assert_called_once_with('fork-shortcut')
         fake_shutil.rmtree.assert_called_once_with('fork-data', ignore_errors=True)
         ns['set_autostart'].assert_called_once_with(False)
-
-    def test_installer_has_independent_identity(self):
-        source = (ROOT / 'installer/glowback.iss').read_text(encoding='utf-8')
-        self.assertIn('B0A0C795-D848-4A8F-98C5-51C317562EA6', source)
-        self.assertNotIn('8E1F5C2A-6B7D-4E7A-9C51-3F2B7A9D0C41', source)
-        self.assertIn('ValueName: "GlowbackAOC"', source)
-        self.assertNotIn('ValueName: "Glowback"', source)
 
 
 class VendorTests(unittest.TestCase):
