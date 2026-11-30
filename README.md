@@ -92,6 +92,8 @@ Run `glowback --list` (or check the tray menu status) to see what Glowback found
 
 **AG276UZD WinUSB support:** uses the existing Windows WinUSB driver and a reverse-engineered Light FX protocol. Connect the monitor's USB upstream cable and exit G-Menu or other RGB controllers before starting Glowback. The whole backlight follows one colour (the whole-screen average in Screen/Average modes), at up to 30 Hz; individual LED control is not available. The orientation test therefore shows a single colour rather than separate left/right or top/bottom zones. The USB product string may say AG276QZD2; support is restricted to `05F6:AC37`, interface `MI_00`, and has only been verified on AG276UZD. Pause/exit sends the captured release sequence, but restoring a specific previous G-Menu effect is not guaranteed. [Protocol and validation notes](https://github.com/Sillanmaki/aoc-light-control).
 
+For development and testing of this fork, see the [AG276UZD validation checklist](docs/AOC-WinUSB.md).
+
 Got it working on another monitor? Open a [device report](https://github.com/Ilyomix/glowback/issues/new?template=device-report.yml) with your `glowback --list` output and a short video. Every report adds a line to this table.
 
 ## 🪟 The app

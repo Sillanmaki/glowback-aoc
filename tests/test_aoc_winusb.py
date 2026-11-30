@@ -5,7 +5,7 @@ import ctypes.wintypes as wt
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "glowback.py").read_text(encoding="utf-8")
@@ -86,7 +86,6 @@ class ProtocolTests(unittest.TestCase):
         dev.set_autonomous(True)
         self.assertEqual(len(writes), 12)
 
-
     def device(self):
         dev = self.ns['AocWinUSBDevice'].__new__(self.ns['AocWinUSBDevice'])
         dev.active = False
@@ -157,6 +156,51 @@ class ProtocolTests(unittest.TestCase):
         dev.usb = SimpleNamespace(WinUsb_ControlTransfer=Mock(return_value=True))
         with self.assertRaisesRegex(OSError, 'short write'):
             self.ns['AocWinUSBDevice']._write(dev, 0x0023, b'\x00')
+
+    def test_transfer_failure_preserves_windows_error(self):
+        dev = self.device()
+        dev.handle = 11
+        dev.usb = SimpleNamespace(WinUsb_ControlTransfer=Mock(return_value=False))
+        with patch.object(ctypes, 'get_last_error', return_value=1167, create=True), \
+                patch.object(ctypes, 'FormatError', return_value='Device disconnected', create=True):
+            with self.assertRaises(OSError) as result:
+                self.ns['AocWinUSBDevice']._write(dev, 0xE9E0, b'\x00')
+        self.assertEqual(result.exception.errno, 1167)
+        self.assertIn('0xE9E0', str(result.exception))
+
+    def test_initialize_failure_closes_file_handle(self):
+        usb = SimpleNamespace(WinUsb_Initialize=Mock(return_value=False),
+                              WinUsb_Free=Mock(), WinUsb_ControlTransfer=Mock())
+        self.ns.update(HANDLE=ctypes.c_void_p, INVALID_HANDLE=ctypes.c_void_p(-1).value,
+                       _sig=Mock(), k32=SimpleNamespace(CreateFileW=Mock(return_value=22),
+                                                       CloseHandle=Mock()))
+        with patch.object(ctypes, 'WinDLL', return_value=usb, create=True), \
+                patch.object(ctypes, 'get_last_error', return_value=5, create=True), \
+                patch.object(ctypes, 'WinError', side_effect=lambda err: OSError(err, 'denied'), create=True):
+            with self.assertRaises(OSError):
+                self.ns['AocWinUSBDevice']('device')
+        self.ns['k32'].CloseHandle.assert_called_once_with(22)
+        usb.WinUsb_Free.assert_not_called()
+        usb.WinUsb_ControlTransfer.assert_not_called()
+
+    def test_close_still_closes_file_if_usb_cleanup_raises(self):
+        dev = self.device()
+        dev.handle, dev.h = 11, 22
+        dev.usb = SimpleNamespace(WinUsb_Free=Mock(side_effect=OSError('cleanup failed')))
+        self.ns['k32'] = SimpleNamespace(CloseHandle=Mock())
+        with self.assertRaises(OSError):
+            dev.close()
+        self.ns['k32'].CloseHandle.assert_called_once_with(22)
+        self.assertIsNone(dev.handle)
+        self.assertIsNone(dev.h)
+
+    def test_supported_filters_use_same_discovery(self):
+        paths = self.ns['_aoc_paths'] = Mock(return_value=[])
+        for value in (None, '', 'all', 'AG276UZD', '05F6:AC37'):
+            with self.subTest(device_filter=value):
+                paths.reset_mock()
+                self.assertEqual(self.ns['open_aoc_devices'](value), ([], []))
+                paths.assert_called_once_with()
 
     def test_discovery_skips_known_paths_case_insensitively(self):
         self.ns['_aoc_paths'] = lambda: iter(['KNOWN', 'new'])
