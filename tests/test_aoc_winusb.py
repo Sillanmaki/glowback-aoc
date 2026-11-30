@@ -130,7 +130,7 @@ class ForkIsolationTests(unittest.TestCase):
         state = SimpleNamespace(mode='average', brightness=50, color=0, leds=1, lit=lambda: True)
         ns = definitions({'HomeAssistant'}, {'threading': __import__('threading'), 'machine_id': lambda: 'testnode',
                          'HA_PREFIX': 'homeassistant', 'HA_EFFECTS': {'Average': 'average'},
-                         'AUTHOR': 'Ilyomix', 'REPO_URL': 'https://github.com/Sillanmaki/glowback',
+                         'AUTHOR': 'Ilyomix', 'REPO_URL': 'https://github.com/Sillanmaki/glowback-aoc',
                          '__version__': 'test', 'rgb': lambda _: (0, 0, 0), 'log': lambda _: None})
         stop, notify = Mock(), Mock()
         ha = ns['HomeAssistant'](state, stop, notify=notify)
