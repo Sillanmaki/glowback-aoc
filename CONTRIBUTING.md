@@ -1,5 +1,16 @@
 # Contributing to Glowback
 
+## AOC fork
+
+For this fork, AOC protocol/WinUSB changes belong in
+`Sillanmaki/aoc-light-control`. Refresh the pinned bundle with
+`tools/vendor_aoc.py`; do not patch a second copy of the protocol here.
+See `docs/FORK-MAINTENANCE.md`. The AOC fork intentionally bundles that
+standard-library-only package so it can be maintained independently.
+
+The original project's guidance below applies to contributions sent upstream.
+This experimental fork is not an accepted exception to upstream policies.
+
 Thanks for helping more monitors glow!
 
 ## Report a device (the most useful contribution)

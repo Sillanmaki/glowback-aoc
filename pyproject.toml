@@ -3,9 +3,9 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "glowback"
-version = "0.8.0"
-description = "Ambient light for monitors with RGB LEDs on the back: every LED follows the screen in real time. Windows Dynamic Lighting (HID LampArray) and OpenRGB devices, HDR, tray app, 6 languages."
+name = "glowback-aoc"
+version = "0.8.0+aoc.1"
+description = "Unofficial Glowback AOC fork with a bundled AG276UZD WinUSB backend"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -24,14 +24,18 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Ilyomix/glowback"
-Issues = "https://github.com/Ilyomix/glowback/issues"
+Homepage = "https://github.com/Sillanmaki/glowback"
+Issues = "https://github.com/Sillanmaki/aoc-light-control/issues"
 
 [project.scripts]
-glowback = "glowback:main"
+glowback-aoc = "glowback:main"
 
 [project.gui-scripts]
-glowback-bg = "glowback:main"
+glowback-aoc-bg = "glowback:main"
 
 [tool.setuptools]
 py-modules = ["glowback"]
+packages = ["aoc_light_control"]
+
+[tool.setuptools.package-data]
+aoc_light_control = ["LICENSE"]

@@ -1,0 +1,14 @@
+{
+  "source_repository": "https://github.com/Sillanmaki/aoc-light-control",
+  "source_commit": "698783eec6785f5436adcac0d42053e82a90205e",
+  "files": {
+    "aoc_light_control/__init__.py": "7047697b1bc3322237d3e130325720dfff3a8cf88c74659975b8adc3fb19ed13",
+    "aoc_light_control/__main__.py": "935a1c1166b0c1ea35a82256345000bf2c73ded718d77773bc27a71ecce28f7d",
+    "aoc_light_control/cli.py": "46e50492435457d375691d5f96e9a9b8519726ed7260aa0af147b70f529437b9",
+    "aoc_light_control/controller.py": "b694229e17c10baaccea3308837a23d42c8d4500e0bffb2042976b8a6a38a8f8",
+    "aoc_light_control/protocol.py": "c7321c758d7a5b31506fd3b78945b7ed53f9ab8e13af98846c6b4d36bc26b9b7",
+    "aoc_light_control/winusb.py": "effa89c689a92121885c921df5012b0079c7c74e8f99fdc331ad23f3f6b3e4c0",
+    "aoc_light_control/LICENSE": "5070685cf702d6ce795d78f9e761ebd38b32d08839d22024080c7b08d0adaeb8"
+  },
+  "adapter_sha256": "ada1ed75c74bb8780a09b74c3001c6f486d1b871d09ae3077ef99f41bcebbffd"
+}

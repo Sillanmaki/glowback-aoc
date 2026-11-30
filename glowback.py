@@ -43,7 +43,7 @@ from array import array
 from ctypes import byref, sizeof
 from operator import itemgetter, mul
 
-__version__ = "0.8.0"
+__version__ = "0.8.0+aoc.1"
 
 if sys.platform != "win32":
     sys.exit("Glowback runs on Windows 10/11 (it drives HID LampArray / Dynamic Lighting devices).")
@@ -194,7 +194,7 @@ KINDS = {0: "undefined", 1: "keyboard", 2: "mouse", 3: "game controller", 4: "pe
          6: "notification", 7: "chassis", 8: "wearable", 9: "furniture", 10: "art"}
 NOT_AMBIENT_KINDS = {1, 2, 3}  # skipped unless --device all / a name filter selects them
 
-STOP_EVENT = "Local\\Glowback.Stop"
+STOP_EVENT = "Local\\GlowbackAOC.Stop"
 _sig(k32.GetCurrentPackageFamilyName, wt.LONG, ctypes.POINTER(wt.UINT), wt.LPWSTR)
 
 
@@ -207,10 +207,9 @@ def package_family():
     return name.value if k32.GetCurrentPackageFamilyName(byref(n), name) == 0 else None
 
 
-PACKAGE = package_family()  # the Store version: the Store updates it, Windows starts it at sign-in (StartupTask)
+PACKAGE = None  # independent AOC Python/portable build; no upstream Store identity
 LOCAL_APPDATA = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
-LOG_DIR = (os.path.join(LOCAL_APPDATA, "Packages", PACKAGE, "LocalState") if PACKAGE  # removed with the Store app
-           else os.path.join(LOCAL_APPDATA, "Glowback"))
+LOG_DIR = os.path.join(LOCAL_APPDATA, "GlowbackAOC")
 LOG_PATH = os.path.join(LOG_DIR, "glowback.log")
 LOG_PREVIOUS = os.path.join(LOG_DIR, "glowback.previous.log")
 
@@ -1730,165 +1729,79 @@ def open_openrgb_devices(args, known=(), include_all=False):
     return devs, skipped
 
 
-# =============================================================================
-# AOC Light FX WinUSB output: AG276UZD (05F6:AC37 MI_00), one logical RGB zone
-# =============================================================================
-# Protocol and hardware validation: https://github.com/Sillanmaki/aoc-light-control
-# This interface has no HID LampArray descriptor; do not apply it to other USB IDs.
-class _AocSetup(ctypes.Structure):
-    _pack_ = 1
-    _fields_ = [('request_type', ctypes.c_ubyte), ('request', ctypes.c_ubyte),
-                ('value', ctypes.c_uint16), ('index', ctypes.c_uint16), ('length', ctypes.c_uint16)]
-
-
-def _aoc_path_matches(path):
-    return path.lower().startswith('\\\\?\\usb#vid_05f6&pid_ac37&mi_00#')
-
-
-def _aoc_paths():
-    import uuid
-    guid = GUID.from_buffer_copy(uuid.UUID('dee824ef-729b-4a0e-9c14-b7117d33a817').bytes_le)
-    hset = setupapi.SetupDiGetClassDevsW(byref(guid), None, None, 0x12)
-    if hset in (None, INVALID_HANDLE):
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        i = 0
-        while True:
-            data = SP_DEVICE_INTERFACE_DATA()
-            data.cbSize = sizeof(data)
-            if not setupapi.SetupDiEnumDeviceInterfaces(hset, None, byref(guid), i, byref(data)):
-                err = ctypes.get_last_error()
-                if err == 259:  # ERROR_NO_MORE_ITEMS
-                    break
-                raise ctypes.WinError(err)
-            i += 1
-            need = wt.DWORD()
-            setupapi.SetupDiGetDeviceInterfaceDetailW(hset, byref(data), None, 0, byref(need), None)
-            if not need.value:
-                continue
-            buf = ctypes.create_string_buffer(need.value)
-            ctypes.cast(buf, ctypes.POINTER(wt.DWORD))[0] = 8 if sizeof(ctypes.c_void_p) == 8 else 6
-            if setupapi.SetupDiGetDeviceInterfaceDetailW(hset, byref(data), buf, need, None, None):
-                path = ctypes.wstring_at(ctypes.addressof(buf) + 4)
-                if _aoc_path_matches(path):
-                    yield path
-    finally:
-        setupapi.SetupDiDestroyDeviceInfoList(hset)
-
-
-_AOC_START = ((0x0023, b'\x00'), (0xE021, b'\x10'), (0xE031, b'\x10'),
-              (0xE02F, b'\x01'), (0xE03F, b'\x01'))
-_AOC_RELEASE = ((0xE021, b'\x00'), (0xE031, b'\x00'), (0xE02F, b'\x01'),
-                (0xE03F, b'\x01'), (0x0023, b'\x04'))
-
-
-def _aoc_stamp(elapsed_ms):
-    return 0x8E0000 | ((0xD000 + int(elapsed_ms)) & 0xFFFF)
-
-
-def _aoc_send(write, rgb, stamp):
-    for index, data in _AOC_START:
-        write(index, data)
-    write(0xE9E0, b'\x00\x00\x03\x01' + bytes(rgb) + stamp().to_bytes(3, 'little'))
-    write(0xE9E7, (stamp() & 0xFFFF).to_bytes(2, 'little'))
+# BEGIN BUNDLED AOC ADAPTER
+# Thin Glowback adapter; protocol and transport are owned by aoc_light_control.
+from aoc_light_control import LightFXController
+from aoc_light_control.protocol import MODEL as _AOC_MODEL, VID as _AOC_VID, PID as _AOC_PID, MIN_INTERVAL as _AOC_INTERVAL
+from aoc_light_control.winusb import enumerate_devices as _aoc_enumerate
 
 
 class AocWinUSBDevice:
-    """One-zone Light FX output; register writes belong only to this WinUSB backend."""
-
-    vid, pid = 0x05F6, 0xAC37
-    name = 'AOC AG276UZD Light FX'
-    kind, kind_label = 5, 'AOC WinUSB (one RGB zone)'
+    """Adapt the verified whole-monitor RGB zone to Glowback's output interface."""
+    vid, pid = _AOC_VID, _AOC_PID
+    name = _AOC_MODEL
+    kind, kind_label = 5, "AOC WinUSB (one RGB zone)"
     intensity = 1
     width_mm = height_mm = 0
-    min_interval = 1 / 30
+    min_interval = _AOC_INTERVAL
 
     def __init__(self, path):
         self.path = path
-        self.h = self.handle = None
-        self.active = False
-        self.lamps = [Lamp(0, 0, 0, 0)]  # center -> Glowback's whole-screen average
-        self.clock = time.perf_counter()
-        self.usb = ctypes.WinDLL('winusb', use_last_error=True)
-        _sig(self.usb.WinUsb_Initialize, wt.BOOL, HANDLE, ctypes.POINTER(HANDLE))
-        _sig(self.usb.WinUsb_Free, wt.BOOL, HANDLE)
-        _sig(self.usb.WinUsb_ControlTransfer, wt.BOOL, HANDLE, _AocSetup,
-             ctypes.c_void_p, wt.ULONG, ctypes.POINTER(wt.ULONG), ctypes.c_void_p)
-        self.h = k32.CreateFileW(path, 0xC0000000, 3, None, 3, 0x40000000, None)
-        if self.h in (None, INVALID_HANDLE):
-            self.h = None
-            raise ctypes.WinError(ctypes.get_last_error())
-        try:
-            handle = HANDLE()
-            if not self.usb.WinUsb_Initialize(self.h, byref(handle)):
-                raise ctypes.WinError(ctypes.get_last_error())
-            self.handle = handle
-        except BaseException:
-            self.close()
-            raise
-
-    def _write(self, index, data):
-        if self.handle is None:
-            raise OSError('AOC WinUSB handle closed')
-        setup = _AocSetup(0x40, 0x80, 0, index, len(data))
-        buf = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
-        n = wt.ULONG()
-        if not self.usb.WinUsb_ControlTransfer(self.handle, setup, buf, len(data), byref(n), None):
-            err = ctypes.get_last_error()
-            raise OSError(err, f'AOC WinUSB write 0x{index:04X}: {ctypes.FormatError(err)}')
-        if n.value != len(data):
-            raise OSError(f'AOC WinUSB short write at 0x{index:04X}')
-
-    def _stamp(self):
-        return _aoc_stamp((time.perf_counter() - self.clock) * 1000)
+        self.lamps = [Lamp(0, 0, 0, 0)]
+        self.controller = LightFXController.open(path)
 
     def set_autonomous(self, on):
-        if on and self.active:
-            # G-Menu's captured release sequence; exact previous-effect restoration is not guaranteed.
-            for index, data in _AOC_RELEASE:
-                self._write(index, data)
-                time.sleep(0.110)
-            self.active = False
-        # All seven writes are always performed by send_all, including takeover.
+        if on:
+            self.controller.release()
 
     def send_all(self, rgb):
-        self.active = True
-        _aoc_send(self._write, rgb, self._stamp)
+        self.controller.set_color(rgb)
 
     def send(self, colors):
         if colors:
             self.send_all(tuple(round(sum(c[i] for c in colors) / len(colors)) for i in range(3)))
 
     def close(self):
-        # Do not write to a disconnected or merely enumerated device.
-        try:
-            if self.handle is not None:
-                self.usb.WinUsb_Free(self.handle)
-        finally:
-            self.handle = None
-            if self.h is not None:
-                k32.CloseHandle(self.h)
-                self.h = None
+        self.controller.close()
 
 
 def open_aoc_devices(device_filter, known=()):
-    """Open matching devices without taking over the lighting."""
-    devs, skipped = [], []
+    devices, skipped = [], []
     if not wanted(AocWinUSBDevice, device_filter):
-        return devs, skipped
+        return devices, skipped
     known = {path.lower() for path in known}
     try:
-        paths = list(_aoc_paths())
-    except OSError as e:
-        return [], [f'AOC WinUSB discovery: {e}']
-    for path in paths:
-        if path.lower() in known:
+        candidates = _aoc_enumerate()
+    except OSError as error:
+        code = getattr(error, "winerror", None)
+        return [], [f"AOC discovery failed (Windows error {code})" if code else "AOC discovery unavailable"]
+    for candidate in candidates:
+        if candidate.path.lower() in known:
             continue
         try:
-            devs.append(AocWinUSBDevice(path))
-        except OSError as e:
-            skipped.append(f'AOC AG276UZD: {e}')
-    return devs, skipped
+            devices.append(AocWinUSBDevice(candidate.path))
+        except OSError:
+            skipped.append("AOC AG276UZD unavailable: close other lighting apps and check the USB cable")
+    return devices, skipped
+
+
+def _aoc_list(args):
+    print("\nAOC Light FX WinUSB devices (experimental):")
+    devices, skipped = open_aoc_devices("all")
+    if not devices and not skipped:
+        print("  none found (check USB upstream cable)")
+    for device in devices:
+        try:
+            print(f"  {device.name} [05F6:AC37] 1 RGB zone, max 30 Hz -> " +
+                  ("used" if wanted(device, args.device) else "ignored"))
+            monitor = pick_monitor(device.name, list_monitors(), args.screen)
+            if monitor:
+                print(f"      screen: {monitor.label()}")
+        finally:
+            device.close()
+    for message in skipped:
+        print("  " + message)
+# END BUNDLED AOC ADAPTER
 
 
 def open_devices(device_filter, known=(), args=None):
@@ -2037,7 +1950,7 @@ class State:
             self.sensitivity = max(0, min(100, int(music.get("sensitivity", 50))))
         except (TypeError, ValueError):
             self.sensitivity = 50
-        self.check_updates = bool(saved.get("check_updates", True))
+        self.check_updates = False  # update the complete AOC folder manually
         self.leds = 0              # LEDs currently driven (shown in the tray menu)
         self.new_version = None    # newer version found on GitHub (not `update`: that is the method below)
         self.version = 0
@@ -2058,6 +1971,8 @@ class State:
         self.waiting = self.active["look"]["mode"] == "device"  # a profile hands the LEDs to their own effect
 
     def update(self, **kw):
+        if "check_updates" in kw:
+            kw["check_updates"] = False
         for k, v in kw.items():
             setattr(self, k, v)
         self.version += 1
@@ -4120,10 +4035,10 @@ def tr(key, **kw):
 # Windows integration: settings, icon, autostart, Start menu, tray icon
 # =============================================================================
 SETTINGS_PATH = os.path.join(LOG_DIR, "settings.json")
-START_MENU_LNK = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs", "Glowback.lnk")
+START_MENU_LNK = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs", "Glowback AOC.lnk")
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 STARTUP_SETTINGS = "ms-settings:startupapps"  # where the Store version's start with Windows is turned on or off
-REPO_URL = "https://github.com/Ilyomix/glowback"
+REPO_URL = "https://github.com/Sillanmaki/glowback"
 AUTHOR, AUTHOR_URL = "Ilyomix", "https://github.com/Ilyomix"
 
 
@@ -4152,17 +4067,8 @@ def save_settings(data):
 
 
 def store_first_run():
-    """First start of the Store version: it keeps the settings and the Matter pairings of a Glowback installed before
-    (GlowbackSetup.exe, portable, pip), so the light stays in the phone's Home app."""
-    if not PACKAGE or os.path.exists(SETTINGS_PATH):
-        return
-    import shutil
-    os.makedirs(LOG_DIR, exist_ok=True)
-    for name in ("settings.json", "matter.json"):
-        try:
-            shutil.copyfile(os.path.join(LOCAL_APPDATA, "Glowback", name), os.path.join(LOG_DIR, name))
-        except OSError:
-            pass
+    """The fork never migrates settings or pairings from the upstream app."""
+    return
 
 
 def icon_pixels(size, paused=False):
@@ -4225,7 +4131,7 @@ def launch_command(extra=()):
     """Command line that starts Glowback in the background (tray icon, no console)."""
     if getattr(sys, "frozen", False):
         here = os.path.dirname(sys.executable)
-        for gui in ("Glowback.exe", "GlowbackTray.exe"):  # installer / portable tray app next to this exe
+        for gui in ("GlowbackAOC.exe", "GlowbackAOCTray.exe"):  # installer / portable tray app next to this exe
             if os.path.exists(os.path.join(here, gui)):
                 return [os.path.join(here, gui), "--background", *extra]
         return [sys.executable, "--background", *extra]
@@ -4237,7 +4143,7 @@ def autostart_enabled():
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.QueryValueEx(k, "Glowback")
+            winreg.QueryValueEx(k, "GlowbackAOC")
             return True
     except OSError:
         return False
@@ -4247,11 +4153,11 @@ def set_autostart(enable, argv=()):
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
         if enable:
-            winreg.SetValueEx(k, "Glowback", 0, winreg.REG_SZ,
+            winreg.SetValueEx(k, "GlowbackAOC", 0, winreg.REG_SZ,
                               subprocess.list2cmdline(launch_command(["--from-autostart", *argv])))
         else:
             try:
-                winreg.DeleteValue(k, "Glowback")
+                winreg.DeleteValue(k, "GlowbackAOC")
             except FileNotFoundError:
                 pass
 
@@ -4270,11 +4176,11 @@ def make_start_menu_shortcut(argv=()):
 def cmd_install(argv):
     set_autostart(True, argv)
     make_start_menu_shortcut(argv)
-    print("Glowback is installed:")
+    print("Glowback AOC is installed:")
     print("  - starts with Windows, in the background (tray icon next to the clock)")
-    print("  - 'Glowback' is in the Start menu")
+    print("  - 'Glowback AOC' is in the Start menu")
     print("Right-click the tray icon to pause it, change mode or brightness, or quit.")
-    print("To remove it: glowback --uninstall")
+    print("To remove it: glowback-aoc --uninstall")
 
 
 def cmd_uninstall():
@@ -4297,11 +4203,11 @@ def cmd_uninstall():
         log(f"Home Assistant: not removed ({e!r})")
     import shutil
     shutil.rmtree(LOG_DIR, ignore_errors=True)
-    print("Glowback was stopped and removed from startup, the Start menu and %LOCALAPPDATA%\\Glowback.")
+    print("Glowback was stopped and removed from startup, the Start menu and %LOCALAPPDATA%\\GlowbackAOC.")
     if getattr(sys, "frozen", False):
         print(f"Last step: delete {sys.executable}")
     else:
-        print("Last step: pip uninstall glowback   (or delete glowback.py)")
+        print("Last step: pip uninstall glowback-aoc   (or delete glowback.py)")
 
 
 # ---- tray icon (notification area), pure Win32
@@ -4518,7 +4424,7 @@ class MenuPainter:
         if kind == "sep":
             w = 0
         elif kind == "header":  # icon, name + version over the status, close button
-            title = self.text_width("Glowback", self.f_title) + p(7) + self.text_width(f"v{__version__}", self.f_small)
+            title = self.text_width("Glowback AOC", self.f_title) + p(7) + self.text_width(f"v{__version__}", self.f_small)
             w = p(56) + max(title, p(14) + self.text_width(it["status"], self.f_small)) + p(16 + 32 + 8)
         elif kind == "label":
             w = p(18 + 16) + self.text_width(it["text"].upper(), self.f_label)
@@ -4674,8 +4580,8 @@ class MenuPainter:
             size = p(28)
             user32.DrawIconEx(hdc, l + p(16), t + (h - size) // 2, self.icon, size, size, 0, None, 3)
             x, (cx0, cy0, cx1, cy1) = l + p(56), self.close_rect(l, t, r, b)
-            self._text(hdc, "Glowback", self.f_title, self.TEXT, x, t + p(8), cx0, t + h * 0.46)
-            vx = x + self.text_width("Glowback", self.f_title) + p(7)
+            self._text(hdc, "Glowback AOC", self.f_title, self.TEXT, x, t + p(8), cx0, t + h * 0.46)
+            vx = x + self.text_width("Glowback AOC", self.f_title) + p(7)
             self._text(hdc, f"v{__version__}", self.f_small, self.MUTED, vx, t + p(9), cx0, t + h * 0.46 + p(1))
             self._text(hdc, it["status"], self.f_small, self.MUTED, x + p(14), t + h * 0.46, cx0, b - p(6))
             self._text(hdc, self.ICONS["dismiss"], self.f_close, self.TEXT if it.get("hover_seg") == "close" else self.ICON,
@@ -4823,7 +4729,7 @@ def app_window_shown(pid):
         p, name = wt.DWORD(), ctypes.create_unicode_buffer(64)
         user32.GetWindowThreadProcessId(hwnd, byref(p))
         if p.value == pid and user32.IsWindowVisible(hwnd) and user32.GetClassNameW(hwnd, name, 64) \
-                and name.value.startswith("GlowbackApp"):  # AppWindow's class
+                and name.value.startswith("GlowbackAOCApp"):  # AppWindow's class
             found.append(hwnd)
             return False
         return True
@@ -5158,7 +5064,7 @@ class Tray:
         self._proc_ref = WNDPROC(self._proc)
         hinst = k32.GetModuleHandleW(None)
         wc = WNDCLASSEXW()
-        wc.cbSize, wc.lpfnWndProc, wc.hInstance, wc.lpszClassName = sizeof(wc), self._proc_ref, hinst, "GlowbackTray"
+        wc.cbSize, wc.lpfnWndProc, wc.hInstance, wc.lpszClassName = sizeof(wc), self._proc_ref, hinst, "GlowbackAOCTray"
         user32.RegisterClassExW(byref(wc))
         self.flyout, self.flyout_closed, self.autostart, self.fly_place = None, 0.0, False, None
         self.checking, self.check_result, self.check_time = False, None, 0.0  # "check for updates" button
@@ -5167,12 +5073,12 @@ class Tray:
         self.matter = None  # the Matter light (Apple Home, Google Home...), when it is on
         self._fly_ref = WNDPROC(self._fly_proc)
         fc = WNDCLASSEXW()
-        fc.cbSize, fc.lpfnWndProc, fc.hInstance, fc.lpszClassName = sizeof(fc), self._fly_ref, hinst, "GlowbackFlyout"
+        fc.cbSize, fc.lpfnWndProc, fc.hInstance, fc.lpszClassName = sizeof(fc), self._fly_ref, hinst, "GlowbackAOCFlyout"
         fc.style = 0x00020000  # CS_DROPSHADOW
         fc.hCursor = user32.LoadCursorW(None, ctypes.c_void_p(32512))  # IDC_ARROW
         user32.RegisterClassExW(byref(fc))
         self.taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")
-        self.hwnd = user32.CreateWindowExW(0, "GlowbackTray", "Glowback", 0, 0, 0, 0, 0, None, None, hinst, None)
+        self.hwnd = user32.CreateWindowExW(0, "GlowbackAOCTray", "Glowback AOC", 0, 0, 0, 0, 0, None, None, hinst, None)
         if not self.hwnd:
             raise ctypes.WinError(ctypes.get_last_error())
         self.seen = state.version
@@ -5199,19 +5105,19 @@ class Tray:
         if not info or getattr(self, "updating", False):
             return
         self.updating, self.balloon = True, None
-        self.refresh(("Glowback", tr("update_downloading", version=s.new_version)))
+        self.refresh(("Glowback AOC", tr("update_downloading", version=s.new_version)))
 
         def work():
             try:
                 apply_update(info)
                 log(f"Updating to {s.new_version}")
-                self.refresh(("Glowback", tr("update_installing")))
+                self.refresh(("Glowback AOC", tr("update_installing")))
                 time.sleep(1.5)
                 k32.SetEvent(self.stop.h)  # quit: the new version starts on its own
             except Exception as e:
                 log(f"Update failed: {e!r}")
                 self.updating = False
-                self.refresh(("Glowback", tr("update_failed", error=str(e) or e.__class__.__name__)))
+                self.refresh(("Glowback AOC", tr("update_failed", error=str(e) or e.__class__.__name__)))
                 os.startfile(update_url(s))
 
         threading.Thread(target=work, name="glowback-updating", daemon=True).start()
@@ -5276,7 +5182,7 @@ class Tray:
         """The window closed: Glowback keeps running. Said once, the first time."""
         if not load_settings().get("told_background"):
             save_settings({"told_background": True})
-            self.refresh(("Glowback", tr("app_background")))
+            self.refresh(("Glowback AOC", tr("app_background")))
 
     def _changed(self):
         """Something the panel or the window shows changed: redraw them."""
@@ -5407,8 +5313,7 @@ class Tray:
                   dict(kind="action", id=21, icon="doc", text=tr("open_log")),
                   dict(kind="sep"),
                   dict(kind="action", id=99, icon="quit", text=tr("quit"))]
-        if PACKAGE:  # the Store updates the Store version
-            items = [it for it in items if it.get("id") not in (24, 26)]
+        items = [it for it in items if it.get("id") not in (24, 26)]  # manual fork updates
         for i, it in enumerate(items):
             if i == self.hover:
                 it["hover_seg"] = self.hover_seg
@@ -5524,7 +5429,7 @@ class Tray:
         self.fly_place = (pt, mi.rcWork, mi.rcMonitor, bar)
         x, y = dock_flyout(pt, w, h, self.painter.px(12), mi.rcWork, mi.rcMonitor, bar)
         hinst = k32.GetModuleHandleW(None)
-        self.flyout = user32.CreateWindowExW(0x00000080 | 0x00000008, "GlowbackFlyout", "Glowback", 0x80000000,
+        self.flyout = user32.CreateWindowExW(0x00000080 | 0x00000008, "GlowbackAOCFlyout", "Glowback AOC", 0x80000000,
                                              x, y, w, h, None, None, hinst, None)  # TOOLWINDOW|TOPMOST, POPUP
         if not self.flyout:
             self.painter.close()
@@ -5675,15 +5580,8 @@ class Tray:
 
 
 def latest_release():
-    """Latest GitHub release: version, page, {asset name: download URL}. Sends only a 'Glowback/<version>' user agent."""
-    import urllib.request
-    req = urllib.request.Request(f"https://api.github.com/repos/{REPO_URL.split('github.com/')[1]}/releases/latest",
-                                 headers={"User-Agent": f"Glowback/{__version__}", "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=10) as r:
-        data = json.load(r)
-    assets = {a["name"]: a["browser_download_url"] for a in data.get("assets", [])}
-    return dict(version=data.get("tag_name", "").lstrip("vV"), page=data.get("html_url") or REPO_URL + "/releases/latest",
-                assets=assets)
+    """Fork updates are manual and must include the bundled core."""
+    raise OSError("Glowback AOC uses manual updates; download the complete fork folder.")
 
 
 def install_kind():
@@ -5717,47 +5615,8 @@ def _fetch(url, dest=None):
 
 
 def apply_update(info):
-    """Downloads the release asset matching this install, checks it against SHA256SUMS.txt, installs it and
-    starts the new version (after this process exits). Returns once the new version is on its way."""
-    import shutil
-    import tempfile
-    kind = install_kind()
-    if kind == "store":
-        raise OSError("the Microsoft Store updates this Glowback")
-    assets = info["assets"]
-    if kind == "installer":
-        name = "GlowbackSetup.exe"
-    elif kind == "portable":
-        name = os.path.basename(sys.executable) if os.path.basename(sys.executable) in assets else "GlowbackTray.exe"
-    elif kind == "pip":
-        name = next((n for n in assets if n.endswith(".whl")), "")
-    else:
-        name = "glowback.py"
-    if name not in assets or "SHA256SUMS.txt" not in assets:
-        raise OSError("no download for this kind of install")
-    sums = _fetch(assets["SHA256SUMS.txt"]).decode("utf-8", "replace")
-    expected = next((ln.split()[0].lower() for ln in sums.splitlines()
-                     if len(ln.split()) == 2 and ln.split()[1].lstrip("*") == name), None)
-    tmp = tempfile.mkdtemp(prefix="glowback-update-")
-    dest = os.path.join(tmp, name)
-    if not expected or _fetch(assets[name], dest) != expected:
-        raise OSError("checksum mismatch")
-    flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-    if kind == "installer":  # silent install; the installer stops us and relaunches the new version
-        subprocess.Popen([dest, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1"],
-                         creationflags=flags, close_fds=True)
-        return
-    if kind == "pip":
-        subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "--no-deps", "--disable-pip-version-check",
-                        dest], check=True, creationflags=0x08000000, capture_output=True)  # CREATE_NO_WINDOW
-    else:  # portable exe or single file: a running file can be renamed, then replaced
-        current = sys.executable if kind == "portable" else os.path.abspath(__file__)
-        old = current + ".old"
-        if os.path.exists(old):
-            os.remove(old)
-        os.rename(current, old)
-        shutil.copyfile(dest, current)
-    subprocess.Popen(launch_command(["--after-update"]), creationflags=flags, close_fds=True)
+    """Never replace the fork with an upstream or single-file update."""
+    raise OSError("Glowback AOC uses manual updates; download the complete fork folder.")
 
 
 def _version_tuple(v):
@@ -5773,22 +5632,8 @@ def update_url(state):
 
 
 def update_checker(state, stop, notify):
-    """Checks GitHub for a newer release shortly after start, then once a day (tray toggle, on by default)."""
-    if stop.wait(30):
-        return
-    while True:
-        if state.check_updates:
-            try:
-                info = latest_release()
-                tag = info["version"]
-                if tag and _version_tuple(tag) > _version_tuple(__version__) and state.new_version != tag:
-                    state.new_version, state.update_page, state.update_info = tag, info["page"], info
-                    log(f"Update available: {tag}")
-                    notify()
-            except Exception as e:  # offline, rate limited...: try again tomorrow
-                log(f"Update check skipped ({e.__class__.__name__})")
-        if stop.wait(24 * 3600):
-            return
+    """Automatic update checks are disabled for this fork."""
+    return
 
 
 def run_with_tray(args, stop, state, argv):
@@ -5815,9 +5660,6 @@ def run_with_tray(args, stop, state, argv):
     t = threading.Thread(target=worker, name="glowback-capture", daemon=True)
     tray.worker = t
     t.start()
-    if not PACKAGE:  # the Store updates the Store version
-        threading.Thread(target=update_checker, name="glowback-update", daemon=True,
-                         args=(state, stop, lambda: user32.PostMessageW(tray.hwnd, Tray.WM_UPDATE, 0, 0))).start()
     if matter_settings().get("on"):
         tray.matter = matter_start(state, tray.matter_notify)
     if not (args.from_autostart or args.after_update):  # by hand (Start menu, installer): the window. At sign-in
@@ -6148,14 +5990,14 @@ class HomeAssistant:
             client.close()
 
     def _device(self):
-        return {"identifiers": [f"glowback_{self.node}"], "name": "Glowback", "manufacturer": AUTHOR,
+        return {"identifiers": [f"glowback_{self.node}"], "name": "Glowback AOC", "manufacturer": AUTHOR,
                 "model": f"Glowback ({os.environ.get('COMPUTERNAME', 'Windows')})", "sw_version": __version__,
                 "configuration_url": REPO_URL}
 
     def _configs(self):
         """Discovery config of each entity, by component."""
         common = dict(availability_topic=self.base + "/availability", device=self._device(),
-                      origin={"name": "Glowback", "sw_version": __version__, "support_url": REPO_URL})
+                      origin={"name": "Glowback AOC", "sw_version": __version__, "support_url": REPO_URL})
         return {
             "light": dict(name=None, unique_id=f"glowback_{self.node}", icon="mdi:television-ambient-light",
                           schema="json", command_topic=self.base + "/set", state_topic=self.base + "/state",
@@ -6189,7 +6031,7 @@ class HomeAssistant:
                                               "effect": effect, "color_mode": "rgb",
                                               "color": dict(zip("rgb", rgb(s.color))), "leds": s.leds}, retain=True)
         client.publish(self.base + "/update", {"installed_version": __version__,
-                                               "latest_version": s.new_version or __version__, "title": "Glowback",
+                                               "latest_version": s.new_version or __version__, "title": "Glowback AOC",
                                                "release_url": REPO_URL + "/releases/latest"}, retain=True)
 
     def _handle(self, client, topic, payload):
@@ -7450,7 +7292,7 @@ class MatterNode:
             self._fabric_ids(fab)
             self.fabrics[fab["index"]] = fab
         self.acl = d.get("acl", [])
-        self.node_label = d.get("label", self.info.get("product", "Glowback"))
+        self.node_label = d.get("label", self.info.get("product", "Glowback AOC"))
         self.location = d.get("location", "XX")
         self.regulatory = d.get("regulatory", 0)
         self.reboots = d.get("reboots", 0) + 1
@@ -8414,11 +8256,11 @@ class MatterNode:
             self.location = v
             self._save()
 
-        for aid, fn in ((0, lambda c: MATTER_DM_REVISION), (1, lambda c: self.info.get("vendor", "Glowback")),
-                        (2, lambda c: self.vid), (3, lambda c: self.info.get("product", "Glowback")),
+        for aid, fn in ((0, lambda c: MATTER_DM_REVISION), (1, lambda c: self.info.get("vendor", "Glowback AOC")),
+                        (2, lambda c: self.vid), (3, lambda c: self.info.get("product", "Glowback AOC")),
                         (4, lambda c: self.pid), (7, lambda c: 1), (8, lambda c: "1"),
                         (9, lambda c: version_int), (10, lambda c: version_str),
-                        (13, lambda c: self.info.get("url", "")), (14, lambda c: self.info.get("label", "Glowback")),
+                        (13, lambda c: self.info.get("url", "")), (14, lambda c: self.info.get("label", "Glowback AOC")),
                         (15, lambda c: self.setup["serial"]), (18, lambda c: self.setup["unique"]),
                         (19, lambda c: {0: 3, 1: 3}), (21, lambda c: MATTER_SPEC_VERSION), (22, lambda c: 1)):
             basic.attr(aid, fn)
@@ -9274,7 +9116,7 @@ class MatterLight:
 def matter_start(state, notify=lambda: None):
     """Glowback's Matter light, started; None (and a line in the log) if this PC cannot run it."""
     nums = [int(n) for n in re.findall(r"\d+", __version__)[:3]] + [0, 0, 0]
-    info = dict(product="Glowback", vendor="Glowback", label="Glowback ambient light", url=REPO_URL,
+    info = dict(product="Glowback AOC", vendor="Glowback AOC", label="Glowback ambient light", url=REPO_URL,
                 version=__version__, version_int=nums[0] * 10000 + nums[1] * 100 + nums[2])
     att = dict(dac=base64.b64decode(MATTER_DAC), dac_key=base64.b64decode(MATTER_DAC_KEY),
                pai=base64.b64decode(MATTER_PAI), cd=base64.b64decode(MATTER_CD), vid=MATTER_VID, pid=MATTER_PID)
@@ -9317,7 +9159,7 @@ class HomeAssistantDialog:
         self.status, self.busy, self.result, self.pending = None, False, None, None
         self._ref = WNDPROC(self._proc)
         hinst = k32.GetModuleHandleW(None)
-        self.cls = f"GlowbackHomeAssistant{id(self)}"  # a class per object: each keeps its own window procedure
+        self.cls = f"GlowbackAOCHomeAssistant{id(self)}"  # a class per object: each keeps its own window procedure
         wc = WNDCLASSEXW()
         wc.cbSize, wc.lpfnWndProc, wc.hInstance, wc.lpszClassName = sizeof(wc), self._ref, hinst, self.cls
         wc.hCursor = user32.LoadCursorW(None, ctypes.c_void_p(32512))  # IDC_ARROW
@@ -9919,7 +9761,7 @@ class AppWindow:
         self.bufs, self.preview_rect = None, None  # paint buffers; where the live preview is
         self.sw = self.cx0 = self.cx1 = 0
         self._ref = WNDPROC(self._proc)
-        self.cls = f"GlowbackApp{id(self)}"  # a class per object: each keeps its own window procedure
+        self.cls = f"GlowbackAOCApp{id(self)}"  # a class per object: each keeps its own window procedure
         wc = WNDCLASSEXW()
         wc.cbSize, wc.lpfnWndProc, wc.hInstance, wc.lpszClassName = sizeof(wc), self._ref, k32.GetModuleHandleW(None), self.cls
         wc.hCursor = user32.LoadCursorW(None, ctypes.c_void_p(32512))  # IDC_ARROW
@@ -9983,7 +9825,7 @@ class AppWindow:
         w = min(self.px(self.SIZE[0]), work.right - work.left - self.px(32))
         h = min(self.px(self.SIZE[1]), work.bottom - work.top - self.px(32))
         x, y = work.left + (work.right - work.left - w) // 2, work.top + (work.bottom - work.top - h) // 2
-        self.hwnd = user32.CreateWindowExW(0, self.cls, "Glowback", 0x00CF0000, x, y, w, h, None, None,
+        self.hwnd = user32.CreateWindowExW(0, self.cls, "Glowback AOC", 0x00CF0000, x, y, w, h, None, None,
                                            k32.GetModuleHandleW(None), None)  # WS_OVERLAPPEDWINDOW
         if not self.hwnd:
             err = ctypes.get_last_error()
@@ -10492,7 +10334,7 @@ class AppWindow:
         x, w = p(14), self.sw - p(28)
         y = p(22)
         self.I(self.icon, x + p(8), y, p(32), side=True)
-        self.T("Glowback", self.fonts["name"], MenuPainter.TEXT, x + p(52), y - p(3), x + w, y + p(19), side=True)
+        self.T("Glowback AOC", self.fonts["name"], MenuPainter.TEXT, x + p(52), y - p(3), x + w, y + p(19), side=True)
         self.T(f"v{__version__}", self.painter.f_small, MenuPainter.MUTED, x + p(52), y + p(18), x + w, y + p(36),
                side=True)
         y += p(58)
@@ -11026,25 +10868,9 @@ class AppWindow:
             self._row_text(y, rh, "power", tr("start_windows"), tr("settings_start_desc"), right=tx - p(16))
             y += rh + p(28)
             y = self._label(y, tr("settings_updates"))
-            rows = 2
-            self._card(y, rh * rows)
-            ry = y
-            if s.new_version:  # the check button becomes the one that downloads and installs it
-                bx = self._button("update", x1 - p(20), ry + (rh - p(34)) / 2, tr("update_to", version=s.new_version),
-                                  "primary", icon="sync", busy=getattr(t, "updating", False))
-                self._row_text(ry, rh, "sync", tr("settings_new", version=s.new_version), f"Glowback {__version__}",
-                               right=bx - p(16), icon_color=MenuPainter.ACCENT)
-            else:
-                result = t._check_status()
-                bx = self._button("check", x1 - p(20), ry + (rh - p(34)) / 2, tr("settings_check_now"), "secondary",
-                                  busy=t.checking)
-                self._row_text(ry, rh, "sync", tr("updates"), result[0] if result else f"Glowback {__version__}",
-                               right=bx - p(16), desc_color=result[1] if result else None)
-            ry += rh
-            self._sep(ry)
-            self._toggle("auto_check", tx, ry + (rh - p(22)) / 2, s.check_updates, row=(x0, ry, x1, ry + rh))
-            self._row_text(ry, rh, "clock", tr("auto_check"), tr("settings_check_desc"), right=tx - p(16))
-            y += rh * rows + p(28)
+            self._card(y, rh)
+            self._row_text(y, rh, "sync", "Manual updates", "Download the complete Glowback AOC folder to update.")
+            y += rh + p(28)
         y = self._label(y, tr("settings_lang"))
         self._card(y, rh)
         pw = p(230)
@@ -11064,7 +10890,7 @@ class AppWindow:
         x0, x1 = self.cx0, self.cx1
         y += p(6)
         self.I(self.icon_big, x0, y, p(72))
-        self.T("Glowback", self.fonts["hero"], MenuPainter.TEXT, x0 + p(92), y + p(4), x1, y + p(44))
+        self.T("Glowback AOC", self.fonts["hero"], MenuPainter.TEXT, x0 + p(92), y + p(4), x1, y + p(44))
         self.T(tr("about_version", version=__version__), self.painter.f_small, MenuPainter.MUTED, x0 + p(92),
                y + p(44), x1, y + p(64))
         y += p(72) + p(20)
@@ -11236,14 +11062,14 @@ class AppWindow:
         elif wid.startswith("matter:remove:") and t.matter:
             node, index = t.matter, int(wid.rsplit(":", 1)[1])
             name = next((matter_app_name(f) for f in node.pairing()["fabrics"] if f["index"] == index), "")
-            if user32.MessageBoxW(self.hwnd, tr("matter_remove_ask", app=name), "Glowback", 0x24) == 6:  # Yes
+            if user32.MessageBoxW(self.hwnd, tr("matter_remove_ask", app=name), "Glowback AOC", 0x24) == 6:  # Yes
                 node.call(lambda: node.remove_fabric(index))
         elif wid == "link:matter":
             os.startfile(matter_guide_url())
         elif wid == "open:log":
             os.startfile(LOG_PATH)
         elif wid.startswith("link:"):
-            os.startfile({"star": REPO_URL, "repo": REPO_URL, "site": self.SITE_URL, "issues": REPO_URL + "/issues",
+            os.startfile({"star": REPO_URL, "repo": REPO_URL, "site": self.SITE_URL, "issues": "https://github.com/Sillanmaki/aoc-light-control/issues",
                           "author": AUTHOR_URL}[wid[5:]])
         elif wid == "quit":
             k32.SetEvent(t.stop.h)
@@ -11692,13 +11518,13 @@ def parse_args(argv=None):
     p.add_argument("--uninstall", action="store_true", help="stop Glowback and remove it from startup, Start menu and app data")
     p.add_argument("--autostart", choices=["on", "off"], help="start Glowback with Windows (with the other options given)")
     p.add_argument("--check-updates", choices=["on", "off"],
-                   help="look for a new version on GitHub once a day (saved, default on; applies from the next start)")
-    p.add_argument("--background", action="store_true", help="detach from the console (log in %%LOCALAPPDATA%%\\Glowback)")
+                   help="look for a new version on GitHub once a day (saved, disabled in the AOC fork; updates are manual)")
+    p.add_argument("--background", action="store_true", help="detach from the console (log in %%LOCALAPPDATA%%\\GlowbackAOC)")
     p.add_argument("--from-autostart", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--pause-at-end", action="store_true", help=argparse.SUPPRESS)  # Start menu tools
     p.add_argument("--after-update", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("-v", "--verbose", action="store_true", help="print fps")
-    p.add_argument("--version", action="version", version=f"glowback {__version__}")
+    p.add_argument("--version", action="version", version=f"glowback-aoc {__version__}")
     return p.parse_args(argv)
 
 
@@ -11752,8 +11578,8 @@ def main(argv=None):
         cmd_uninstall()
         return
     if args.check_updates:  # the installer runs this to save its "check for a new version" box
-        save_settings({"check_updates": args.check_updates == "on"})
-        print("Update checks on." if args.check_updates == "on" else "Update checks off.")
+        save_settings({"check_updates": False})
+        print("Glowback AOC uses manual updates. Download the complete fork folder to update.")
         if not (args.install or args.autostart):
             return
     if args.install:
@@ -11788,7 +11614,7 @@ def main(argv=None):
             request_stop(quiet=True)
             stop = _other_quit(stop)  # once the other instance has handed the LEDs back and exited
             relaunch = not stop.already_running
-        tray_hwnd = user32.FindWindowW("GlowbackTray", None) if stop.already_running else None
+        tray_hwnd = user32.FindWindowW("GlowbackAOCTray", None) if stop.already_running else None
         if tray_hwnd and not (args.test or args.calibrate):  # launched again: the running one shows its window
             pid = wt.DWORD()
             user32.GetWindowThreadProcessId(tray_hwnd, byref(pid))
@@ -11807,7 +11633,7 @@ def main(argv=None):
         if stop.already_running:
             msg = tr("already")
             if sys.stdout is None:
-                user32.MessageBoxW(None, msg, "Glowback", 0x40)
+                user32.MessageBoxW(None, msg, "Glowback AOC", 0x40)
             else:
                 print(msg + " (glowback --stop to quit it)")
             sys.exit(1)

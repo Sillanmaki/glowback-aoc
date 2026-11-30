@@ -10,9 +10,9 @@ import re
 import sys
 
 EXES = [  # (output file, exe name, description shown by Windows in file properties and Task Manager)
-    ("app.txt", "Glowback", "Glowback"),  # installed app (PyInstaller --onedir)
-    ("tray.txt", "GlowbackTray", "Glowback"),  # portable app
-    ("cli.txt", "glowback", "Glowback command line"),  # portable command line, glowback-cli.exe once installed
+    ("app.txt", "GlowbackAOC", "Glowback AOC"),  # installed app (PyInstaller --onedir)
+    ("tray.txt", "GlowbackAOCTray", "Glowback AOC"),  # portable app
+    ("cli.txt", "glowback-aoc", "Glowback AOC command line"),  # portable command line, glowback-cli.exe once installed
 ]
 
 
@@ -20,13 +20,13 @@ def version_info(name, description, version):
     numbers = [int(n) for n in re.findall(r"\d+", re.split(r"[-+]", version)[0])][:4]
     numbers = tuple(numbers + [0] * (4 - len(numbers)))
     strings = {
-        "CompanyName": "Ilyomix",
+        "CompanyName": "Sillanmaki (AOC fork)",
         "FileDescription": description,
         "FileVersion": version,
         "InternalName": name,
         "LegalCopyright": "Copyright (c) 2026 Ilyomix. MIT License.",
         "OriginalFilename": name + ".exe",
-        "ProductName": "Glowback",
+        "ProductName": "Glowback AOC",
         "ProductVersion": version,
     }
     table = ",\n        ".join(f"StringStruct({k!r}, {v!r})" for k, v in strings.items())

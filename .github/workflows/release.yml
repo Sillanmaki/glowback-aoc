@@ -13,6 +13,7 @@ permissions:
   actions: read  # SignPath downloads the unsigned files from this run's artifacts
 jobs:
   build:
+    if: github.repository == 'Ilyomix/glowback'
     runs-on: windows-latest
     defaults:
       run:

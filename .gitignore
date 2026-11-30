@@ -1,8 +1,8 @@
 __pycache__/
-*.py[cod]
 build/
 dist/
 *.egg-info/
+*.py[cod]
 *.spec
 *.log
 .venv/
