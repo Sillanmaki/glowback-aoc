@@ -11509,6 +11509,10 @@ def parse_args(argv=None):
     p.add_argument("--after-update", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("-v", "--verbose", action="store_true", help="print fps")
     p.add_argument("--version", action="version", version=f"glowback-aoc {__version__}")
+    if sys.stderr is None:
+        import contextlib
+        with open(os.devnull, "w") as quiet, contextlib.redirect_stderr(quiet):
+            return p.parse_args(argv)
     return p.parse_args(argv)
 
 

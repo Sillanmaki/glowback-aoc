@@ -51,6 +51,8 @@ def build(iscc):
                                      cwd=ROOT, text=True, timeout=60)
     if version not in output:
         raise ValueError('Compiled application version check failed')
+    subprocess.run([str(ROOT / 'dist/GlowbackAOC/GlowbackAOC.exe'), '--version'],
+                   cwd=ROOT, timeout=30, check=True)
     run([iscc, '/DMyAppVersion=' + version, '/DMyFileVersion=' + file_version,
          ROOT / 'installer/glowback.iss'])
     installer = ROOT / 'dist/GlowbackAOCSetup.exe'
