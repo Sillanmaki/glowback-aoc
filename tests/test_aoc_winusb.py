@@ -1,6 +1,8 @@
 """AOC protocol and lifecycle regression tests; no Windows APIs or hardware required."""
 import ast
 import ctypes
+import io
+from contextlib import redirect_stdout
 import ctypes.wintypes as wt
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,7 +15,7 @@ SOURCE = (ROOT / "glowback.py").read_text(encoding="utf-8")
 compile(SOURCE, "glowback.py", "exec")
 TREE = ast.parse(SOURCE)
 NAMES = {"_AocSetup", "AocWinUSBDevice", "Lamp", "lamp_uv", "edge_point",
-         "_norm", "wanted", "open_devices"}
+         "_norm", "wanted", "open_devices", "cmd_list"}
 NODES = [node for node in TREE.body
          if (isinstance(node, (ast.FunctionDef, ast.ClassDef))
              and (node.name in NAMES or node.name.startswith("_aoc")
@@ -202,15 +204,23 @@ class ProtocolTests(unittest.TestCase):
                 self.assertEqual(self.ns['open_aoc_devices'](value), ([], []))
                 paths.assert_called_once_with()
 
+    def mock_device_class(self, **kwargs):
+        cls = self.ns['AocWinUSBDevice']
+        factory = Mock(**kwargs)
+        for attr in ('name', 'vid', 'pid', 'kind'):
+            setattr(factory, attr, getattr(cls, attr))
+        self.ns['AocWinUSBDevice'] = factory
+        return factory
+
     def test_discovery_skips_known_paths_case_insensitively(self):
         self.ns['_aoc_paths'] = lambda: iter(['KNOWN', 'new'])
-        factory = self.ns['AocWinUSBDevice'] = Mock(return_value='opened')
+        factory = self.mock_device_class(return_value='opened')
         self.assertEqual(self.ns['open_aoc_devices']('', ['known']), (['opened'], []))
         factory.assert_called_once_with('new')
 
     def test_discovery_recovers_after_open_failure(self):
         self.ns['_aoc_paths'] = lambda: iter(['device'])
-        factory = self.ns['AocWinUSBDevice'] = Mock()
+        factory = self.mock_device_class()
         factory.side_effect = [OSError('unplugged'), 'reconnected']
         devs, skipped = self.ns['open_aoc_devices']('')
         self.assertEqual(devs, [])
@@ -236,6 +246,38 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(skipped, ['aoc note', 'orgb note'])
         self.ns['open_aoc_devices'].assert_called_once_with('', ('known',))
         self.ns['open_openrgb_devices'].assert_called_once_with(args, ('known',))
+
+
+    def prepare_listing(self):
+        devices = [self.device(), self.device()]
+        for dev in devices:
+            dev.close = Mock()
+            dev.lamps = [self.ns['Lamp'](0, 0, 0, 0)]
+        self.ns.update(list_monitors=Mock(return_value=[]),
+                       enumerate_lamparrays=lambda: [],
+                       open_aoc_devices=Mock(return_value=(devices, [])),
+                       pick_monitor=Mock(return_value=None))
+        return devices, SimpleNamespace(device='', screen='auto', openrgb='off')
+
+    def test_listing_does_not_write_and_scans_screens_once(self):
+        devices, args = self.prepare_listing()
+        with redirect_stdout(io.StringIO()) as output:
+            self.ns['cmd_list'](args)
+        self.assertIn('05F6:AC37', output.getvalue())
+        self.assertIn('1 RGB zone, max 30 Hz', output.getvalue())
+        self.ns['list_monitors'].assert_called_once_with()
+        for dev in devices:
+            dev.close.assert_called_once_with()
+            dev._write.assert_not_called()
+
+    def test_listing_closes_all_devices_if_display_fails(self):
+        devices, args = self.prepare_listing()
+        self.ns['pick_monitor'].side_effect = OSError('screen lookup failed')
+        with redirect_stdout(io.StringIO()), self.assertRaises(OSError):
+            self.ns['cmd_list'](args)
+        for dev in devices:
+            dev.close.assert_called_once_with()
+            dev._write.assert_not_called()
 
 
 if __name__ == '__main__':

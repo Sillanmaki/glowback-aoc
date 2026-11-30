@@ -21,9 +21,28 @@ takeover/release, handle cleanup, discovery retries and backend integration.
 Windows CI also compiles the application, runs CLI smoke checks and installs the
 package on Python 3.9 and 3.13. A green CI run does not replace hardware testing.
 
-On 2026-11-30, all 22 regression tests, compilation and a wheel build passed on
+On 2026-11-30, all 24 regression tests, compilation and a wheel build passed on
 Linux with Python 3.12.14. Windows CI and physical testing of the fork are still
 pending; Linux results do not establish Windows API or device behaviour.
+
+## Upstream readiness
+
+| Contributing requirement | Fork status |
+| --- | --- |
+| One application file, no external runtime dependencies | Met: production code stays in `glowback.py`, using the standard library and ctypes |
+| Python 3.9+ | Python 3.9 syntax checked locally; Windows CI on 3.9/3.13 still pending |
+| Run `--list` and `--test` on hardware before opening a PR | Pending for this exact revision; record the commands and results above |
+| Device behaviour comes from the HID LampArray descriptor | Not met: direct WinUSB support needs an explicit architectural exception |
+
+The fork reuses Glowback's device filter, monitor discovery and existing output
+lifecycle. Its captured USB packet sequence and one-zone mapping are unchanged.
+Listing devices closes every opened AOC handle even if rendering a result fails.
+
+There are two honest paths to upstream compatibility: obtain agreement for the
+vendor backend, or implement the device support externally through OpenRGB and
+use Glowback's existing OpenRGB output. Renaming the backend or wrapping the
+hard-coded protocol in a generic class would not satisfy the descriptor rule.
+Do not change `CONTRIBUTING.md` to make this fork appear compliant.
 
 ## Test the exact fork build on Windows
 

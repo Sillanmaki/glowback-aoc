@@ -1794,6 +1794,8 @@ def _aoc_send(write, rgb, stamp):
 
 
 class AocWinUSBDevice:
+    """One-zone Light FX output; register writes belong only to this WinUSB backend."""
+
     vid, pid = 0x05F6, 0xAC37
     name = 'AOC AG276UZD Light FX'
     kind, kind_label = 5, 'AOC WinUSB (one RGB zone)'
@@ -1870,41 +1872,23 @@ class AocWinUSBDevice:
 
 
 def open_aoc_devices(device_filter, known=()):
+    """Open matching devices without taking over the lighting."""
     devs, skipped = [], []
-    if device_filter and device_filter != 'all':
-        f = _norm(device_filter)
-        if f not in _norm(AocWinUSBDevice.name) and f not in '05F6AC37':
-            return devs, skipped
+    if not wanted(AocWinUSBDevice, device_filter):
+        return devs, skipped
+    known = {path.lower() for path in known}
     try:
         paths = list(_aoc_paths())
     except OSError as e:
         return [], [f'AOC WinUSB discovery: {e}']
     for path in paths:
-        if path.lower() in {p.lower() for p in known}:
+        if path.lower() in known:
             continue
         try:
             devs.append(AocWinUSBDevice(path))
         except OSError as e:
             skipped.append(f'AOC AG276UZD: {e}')
     return devs, skipped
-
-
-def _aoc_list(args):
-    print('\nAOC Light FX WinUSB devices (experimental):')
-    devs, skipped = open_aoc_devices('all')
-    if not devs and not skipped:
-        print('  none found (check USB upstream cable)')
-    for d in devs:
-        try:
-            print(f'  {d.name} [05F6:AC37] 1 RGB zone, max 30 Hz -> ' +
-                  ('used' if wanted(d, args.device) else 'ignored'))
-            m = pick_monitor(d.name, list_monitors(), args.screen)
-            if m:
-                print(f'      screen: {m.label()}')
-        finally:
-            d.close()
-    for msg in skipped:
-        print('  ' + msg)
 
 
 def open_devices(device_filter, known=(), args=None):
@@ -2585,7 +2569,6 @@ def run(args, stop, state=None):
 
 
 def cmd_list(args):
-    _aoc_list(args)
     monitors = list_monitors()
     print("Screens:")
     for m in monitors:
@@ -2610,6 +2593,23 @@ def cmd_list(args):
         if dl:
             print("      ! Windows Dynamic Lighting is ON for this device: turn it off so it does not fight Glowback")
         d.close()
+    print("\nAOC Light FX WinUSB devices (experimental):")
+    devs, skipped = open_aoc_devices("all")
+    try:
+        if not devs and not skipped:
+            print("  none found (check USB upstream cable)")
+        for d in devs:
+            sel = "used" if wanted(d, args.device) else "ignored"
+            print(f"  {d.name} [{d.vid:04X}:{d.pid:04X}]  {len(d.lamps)} RGB zone, "
+                  f"max {1 / d.min_interval:.0f} Hz -> {sel}")
+            m = pick_monitor(d.name, monitors, args.screen)
+            if m:
+                print(f"      screen: {m.label()}")
+        for message in skipped:
+            print(f"  {message}")
+    finally:
+        for d in devs:
+            d.close()
     if args.openrgb and args.openrgb != "off":
         print(f"\nOpenRGB devices ({'auto-detect' if args.openrgb == 'auto' else args.openrgb}):")
         devs, skipped = open_openrgb_devices(args, include_all=True)
