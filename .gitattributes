@@ -1,0 +1,3 @@
+# Vendored AOC files are verified byte-for-byte against their source commit.
+aoc_light_control/*.py text eol=lf
+aoc_light_control/LICENSE text eol=lf
