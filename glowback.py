@@ -3946,7 +3946,7 @@ SETTINGS_PATH = os.path.join(LOG_DIR, "settings.json")
 START_MENU_LNK = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs", "Glowback AOC.lnk")
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 STARTUP_SETTINGS = "ms-settings:startupapps"  # where the Store version's start with Windows is turned on or off
-REPO_URL = "https://github.com/Sillanmaki/glowback"
+REPO_URL = "https://github.com/Sillanmaki/glowback-aoc"
 AUTHOR, AUTHOR_URL = "Ilyomix", "https://github.com/Ilyomix"
 
 
