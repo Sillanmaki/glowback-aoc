@@ -35,7 +35,7 @@ from array import array
 from ctypes import byref, sizeof
 from operator import itemgetter, mul
 
-__version__ = "0.8.0+aoc.4"
+__version__ = "0.8.0+aoc.3"
 
 if sys.platform != "win32":
     sys.exit("Glowback AOC requires Windows 10/11.")
