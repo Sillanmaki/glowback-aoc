@@ -1301,6 +1301,7 @@ class MusicAnalyser:
         self.peak = [1e-3] * len(self.bands)  # recent loudest, per band: the automatic gain
         self.loud, self.loud_peak, self.pulse = 0.0, 1e-3, 0.0
         self.bass_avg, self.last_beat, self.beats = 0.0, -1.0, 0
+        self.bass_active = False
         self.quiet, self.silent = 9.0, True
         self.waves = []  # (start, strength) of the light waves sent by the beats
 
@@ -1316,24 +1317,35 @@ class MusicAnalyser:
         rms = math.sqrt(sum(s * s for s in self.buf) / n)
         self.quiet = self.quiet + dt if rms < 3e-4 else 0.0
         self.silent = self.quiet > 1.5
-        gain = 2.0 ** ((sensitivity - 50) / 25.0)
-        fall = math.exp(-dt / 6.0)  # the gain follows the music's level within a few seconds
+        # Sensitivity sets detection thresholds, not a multiplier on LED brightness.
+        sens = max(0, min(100, sensitivity)) / 100.0
+        gate = 0.65 - 0.55 * sens
+        fall = math.exp(-dt / 6.0)
         attack, release = 1 - math.exp(-dt / 0.025), 1 - math.exp(-dt / 0.16)
         self.peak = [max(a, p * fall, 1e-6) for a, p in zip(amps, self.peak)]
         ref = max(self.peak)
+
+        def gated(value, reference):
+            return min(1.0, max(0.0, (value / reference - gate) / (1.0 - gate))) ** 1.5
+
         for i, a in enumerate(amps):
-            v = min(1.0, (a / max(self.peak[i], ref * 0.15, 3e-3) * gain) ** 1.5)
+            v = gated(a, max(self.peak[i], ref * 0.15, 0.02))
             self.level[i] += (v - self.level[i]) * (attack if v > self.level[i] else release)
         self.loud_peak = max(rms, self.loud_peak * fall, 1e-6)
-        v = min(1.0, (rms / max(self.loud_peak, 3e-3) * gain) ** 1.5)
+        v = gated(rms, max(self.loud_peak, 0.02))
         self.loud += (v - self.loud) * (attack if v > self.loud else release)
-        bass, bass_peak = sum(amps[:3]) / 3, max(self.peak[:3])  # beats: the bass jumps above its recent level
-        self.bass_avg += (bass - self.bass_avg) * (1 - math.exp(-dt / 0.45))
-        if bass > self.bass_avg * 1.4 and bass > bass_peak * 0.35 and bass > 3e-3 and now - self.last_beat > 0.22:
+        bass, bass_peak = sum(amps[:3]) / 3, max(self.peak[:3])
+        # Require a bass onset above the recent baseline, recent peak and absolute noise floor.
+        threshold = max(self.bass_avg * (2.2 - 1.05 * sens), bass_peak * (0.65 - 0.45 * sens),
+                        0.012 * 0.125 ** sens)
+        active = bass > threshold
+        if active and not self.bass_active and now - self.last_beat > 0.22:
             self.last_beat, self.pulse, self.beats = now, 1.0, self.beats + 1
             self.waves = self.waves[-5:] + [(now, min(1.0, 0.55 + 0.45 * bass / bass_peak))]
         else:
             self.pulse *= math.exp(-dt / 0.18)
+        self.bass_active = active
+        self.bass_avg += (bass - self.bass_avg) * (1 - math.exp(-dt / 0.45))
         self.waves = [w for w in self.waves if now - w[0] < 1.2]
 
 
@@ -1359,14 +1371,14 @@ def rainbow_colors(geo, style, now):
 def music_colors(geo, an, style, colors, brightness, now):
     """LED colors of the Music look: each LED's color (0..255 floats) lit by the sound, at `brightness` (0..1)."""
     lv, nb, out = an.level, len(an.level), []
-    pulse = min(1.0, 0.08 + 0.5 * an.loud + 0.55 * an.pulse)
+    pulse = min(1.0, 0.2 * an.loud + 0.9 * an.pulse)
     for (f, ring), c in zip(geo, colors):
         if style == "spectrum":
             x = f * (nb - 1)
             j = min(int(x), nb - 2)
             k = lv[j] + (lv[j + 1] - lv[j]) * (x - j)
         elif style == "wave":  # beats send light from the bottom middle up both sides
-            k = 0.05 + 0.25 * an.loud
+            k = 0.15 * an.loud
             for t0, s in an.waves:
                 age = now - t0
                 d = f - age * 1.4
