@@ -6,7 +6,7 @@ the AG276UZD's rear RGB lighting.
 
 ## Install
 
-Run **GlowbackAOCSetup.exe**. It installs the app, a Start menu shortcut and an
+Download **GlowbackAOCSetup.exe** from [GitHub Releases](https://github.com/Sillanmaki/glowback-aoc/releases) and run it. It installs the app, a Start menu shortcut and an
 uninstaller for your Windows account. Python is included. Starting with Windows
 is optional.
 
