@@ -94,3 +94,14 @@ jobs:
           gh release create "$tag" dist/GlowbackAOCSetup.exe dist/GlowbackAOCSetup.exe.sha256 \
             --target "$GITHUB_SHA" --prerelease --title "Glowback AOC $version" \
             --notes "Unofficial AOC fork for AG276UZD rear RGB lighting. Includes the Windows installer with bundled Python, improved music sensitivity and beat detection, and the renamed repository links. Windows installation and removal are checked by CI. Physical monitor validation remains pending; one whole-monitor RGB zone is supported."
+      - name: Remove superseded revision 4 after revision 3 is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ "$version" = "0.8.0+aoc.3" ]; then
+            gh release view 'v0.8.0+aoc.3' --json assets --jq '.assets[].name' | grep -Fx 'GlowbackAOCSetup.exe'
+            if gh release view 'v0.8.0+aoc.4' >/dev/null 2>&1; then
+              gh release delete 'v0.8.0+aoc.4' --cleanup-tag --yes
+            fi
+          fi
